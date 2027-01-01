@@ -1,10 +1,14 @@
 'use client';
 
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { Habit, HabitEntry } from '@/lib/types';
+import { Habit, HabitEntry, Vacation } from '@/lib/types';
 import { storage } from '@/lib/storage';
+import { getToday } from '@/lib/utils-habit';
+import { withUndo } from './undo';
 
 interface HabitContextType {
+  today: string;
+  vacations: Vacation[];
   habits: Habit[];
   entries: HabitEntry[];
   mounted: boolean;
@@ -20,17 +24,31 @@ interface HabitContextType {
 const HabitContext = createContext<HabitContextType | undefined>(undefined);
 
 export function HabitProvider({ children }: { children: ReactNode }) {
+  const [today, setToday] = useState(getToday);
+  const [vacations, setVacations] = useState<Vacation[]>([]);
   const [habits, setHabits] = useState<Habit[]>([]);
   const [entries, setEntries] = useState<HabitEntry[]>([]);
   const [mounted, setMounted] = useState(false);
 
   const loadData = () => {
+    setVacations(storage.getVacations());
     setHabits(storage.getHabits());
     setEntries(storage.getEntries());
   };
 
   useEffect(() => {
-    storage.checkAndArchiveIfNewYear();
+    const checkDay = () => {
+      try {
+        storage.checkAndArchiveIfNewYear();
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === 'QuotaExceededError')) throw error;
+      }
+      setToday(getToday());
+    };
+    checkDay();
+    const timer = window.setInterval(checkDay, 60_000);
+    window.addEventListener('focus', checkDay);
+    document.addEventListener('visibilitychange', checkDay);
     loadData();
     setMounted(true);
 
@@ -41,6 +59,9 @@ export function HabitProvider({ children }: { children: ReactNode }) {
     window.addEventListener('storage', handleSync);
     window.addEventListener('trackr-sync', handleSync);
     return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', checkDay);
+      document.removeEventListener('visibilitychange', checkDay);
       window.removeEventListener('storage', handleSync);
       window.removeEventListener('trackr-sync', handleSync);
     };
@@ -57,7 +78,7 @@ export function HabitProvider({ children }: { children: ReactNode }) {
   };
 
   const deleteHabit = (id: string) => {
-    storage.deleteHabit(id);
+    withUndo('Habit deleted', () => storage.deleteHabit(id));
     loadData();
   };
 
@@ -67,7 +88,10 @@ export function HabitProvider({ children }: { children: ReactNode }) {
   };
 
   const updateEntryNote = (habitId: string, date: string, note: string) => {
-    storage.updateEntryNote(habitId, date, note);
+    const save = () => storage.updateEntryNote(habitId, date, note);
+    if (!note.trim() && entries.find(e => e.habitId === habitId && e.date === date)?.note) {
+      withUndo('Habit note deleted', save);
+    } else save();
     loadData();
   };
 
@@ -83,6 +107,8 @@ export function HabitProvider({ children }: { children: ReactNode }) {
   return (
     <HabitContext.Provider
       value={{
+        today,
+        vacations,
         habits,
         entries,
         mounted,

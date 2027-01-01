@@ -1,7 +1,10 @@
 'use client';
 
+import { useEffect } from 'react';
+import { DensitySettings, VacationSettings } from '@/components/appearance';
 import { HabitsManager } from '@/components/habits-manager';
 import { DataManagement } from '@/components/data-management';
+import { InstallSettings } from '@/components/offline-provider';
 import { StartPageSettings } from '@/components/start-page-settings';
 import { ChartFormatSettings } from '@/components/chart-format-settings';
 import { AddHabitDialog } from '@/components/add-habit-dialog';
@@ -9,10 +12,14 @@ import { useHabits } from '@/components/habit-provider';
 import { calculateHabitStats } from '@/lib/utils-habit';
 import { HabitStats } from '@/lib/types';
 import AppLayout from '@/components/app-layout';
-import { Heart } from 'lucide-react';
+import { Heart, ListTodo } from 'lucide-react';
 
 export default function ManagePage() {
-  const { habits, entries, addHabit, updateHabit, deleteHabit, reorderHabits, mounted } = useHabits();
+  const { habits, entries, vacations, addHabit, updateHabit, deleteHabit, reorderHabits, mounted } = useHabits();
+
+  useEffect(() => {
+    if (mounted && location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView({ block: 'center' });
+  }, [mounted]);
 
   if (!mounted) {
     return (
@@ -24,34 +31,43 @@ export default function ManagePage() {
     );
   }
 
+  const stats: Record<string, HabitStats> = {};
+  for (const habit of habits) {
+    stats[habit.id] = calculateHabitStats(habit, entries, habits, vacations);
+  }
+
   return (
     <AppLayout>
       <div className="space-y-6">
-        {habits.length === 0 ? (
-          <div className="text-center py-12 text-muted-foreground">
-            <p className="text-lg mb-4">No habits yet</p>
+        <div>
+          <h1 className="workspace-title">Manage</h1>
+          <p className="page-caption">Organize your habits, set your preferences and back up your data.</p>
+        </div>
+        {!habits.some(habit => !habit.archived) ? (
+          <div className="flex flex-col items-center gap-3 rounded-xl border bg-card py-8">
+            <ListTodo className="size-10 rounded-xl bg-primary/10 p-2 text-primary" />
+            <p className="font-medium">No active habits</p>
             <AddHabitDialog onAdd={addHabit} />
           </div>
         ) : (
           <HabitsManager
             habits={habits}
-            stats={habits.reduce((acc, habit) => {
-              acc[habit.id] = calculateHabitStats(habit, entries);
-              return acc;
-            }, {} as Record<string, HabitStats>)}
+            stats={stats}
             onUpdate={updateHabit}
             onDelete={deleteHabit}
             onReorder={reorderHabits}
           />
         )}
-        <StartPageSettings />
-        <ChartFormatSettings />
+        <VacationSettings />
+        <DensitySettings />
+        <div className="grid gap-5 md:grid-cols-2">
+          <StartPageSettings />
+          <ChartFormatSettings />
+        </div>
+        <InstallSettings />
         <DataManagement 
           habits={habits}
-          stats={habits.reduce((acc, habit) => {
-            acc[habit.id] = calculateHabitStats(habit, entries);
-            return acc;
-          }, {} as Record<string, HabitStats>)}
+          stats={stats}
           onUpdate={updateHabit}
           onDelete={deleteHabit}
         />

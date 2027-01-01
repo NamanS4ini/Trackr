@@ -47,7 +47,7 @@ export function DashboardCharts({ habits, entries }: DashboardChartsProps) {
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-        <h3 className="text-lg font-semibold">Progress Charts</h3>
+        <h3 className="text-lg font-semibold">Progress charts</h3>
         <Select value={timeRange} onValueChange={(v) => setTimeRange(v as ChartFormat)}>
           <SelectTrigger className="w-full sm:w-32">
             <SelectValue />
@@ -65,26 +65,26 @@ export function DashboardCharts({ habits, entries }: DashboardChartsProps) {
           <CardHeader>
             <CardTitle className="text-base sm:text-lg">{chartTitle} Progress</CardTitle>
           </CardHeader>
-          <CardContent className="px-2 sm:px-6">
+          <CardContent className="relative min-w-0 px-2 sm:px-6">
             <ResponsiveContainer width="100%" height={250} className="sm:h-75">
-              <LineChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#27272a" />
+              <LineChart data={chartData} margin={{ right: 17, top: 8 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#26354e" />
                 <XAxis 
                   dataKey="date" 
-                  stroke="#71717a"
-                  style={{ fontSize: '10px' }}
+                  stroke="#95a8c7"
+                  style={{ fontSize: '11px' }}
                   angle={timeRange === 'daily' ? -45 : 0}
                   textAnchor={timeRange === 'daily' ? 'end' : 'middle'}
                   height={timeRange === 'daily' ? 60 : 30}
                 />
-                <YAxis 
-                  stroke="#71717a"
-                  style={{ fontSize: '10px' }}
+                <YAxis width={35}
+                  stroke="#95a8c7"
+                  style={{ fontSize: '11px' }}
                 />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: '#18181b',
-                    border: '1px solid #27272a',
+                    backgroundColor: '#141f33',
+                    border: '1px solid #26354e',
                     borderRadius: '6px',
                   }}
                   labelStyle={{ color: '#e4e4e7' }}
@@ -92,9 +92,9 @@ export function DashboardCharts({ habits, entries }: DashboardChartsProps) {
                 <Line
                   type="monotone"
                   dataKey="score"
-                  stroke="#3b82f6"
+                  stroke="var(--chart-1)"
                   strokeWidth={2}
-                  dot={{ fill: '#3b82f6', r: 4 }}
+                  dot={{ fill: 'var(--chart-1)', r: 4 }}
                   activeDot={{ r: 6 }}
                 />
               </LineChart>
@@ -106,34 +106,34 @@ export function DashboardCharts({ habits, entries }: DashboardChartsProps) {
           <CardHeader>
             <CardTitle className="text-base sm:text-lg">{chartTitle} Scores</CardTitle>
           </CardHeader>
-          <CardContent className="px-2 sm:px-6">
+          <CardContent className="relative min-w-0 px-2 sm:px-6">
             <ResponsiveContainer width="100%" height={250} className="sm:h-75">
-              <BarChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#27272a" />
+              <BarChart data={chartData} margin={{ right: 17, top: 8 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#26354e" />
                 <XAxis 
                   dataKey="date" 
-                  stroke="#71717a"
-                  style={{ fontSize: '10px' }}
+                  stroke="#95a8c7"
+                  style={{ fontSize: '11px' }}
                   angle={timeRange === 'daily' ? -45 : 0}
                   textAnchor={timeRange === 'daily' ? 'end' : 'middle'}
                   height={timeRange === 'daily' ? 60 : 30}
                 />
-                <YAxis 
-                  stroke="#71717a"
-                  style={{ fontSize: '10px' }}
+                <YAxis width={35}
+                  stroke="#95a8c7"
+                  style={{ fontSize: '11px' }}
                 />
-                <Tooltip
+                <Tooltip cursor={{ fill: '#a6c1ff12' }}
                   contentStyle={{
-                    backgroundColor: '#18181b',
-                    border: '1px solid #27272a',
+                    backgroundColor: '#141f33',
+                    border: '1px solid #26354e',
                     borderRadius: '6px',
                   }}
                   labelStyle={{ color: '#e4e4e7' }}
                 />
                 <Bar
                   dataKey="score"
-                  fill="#3b82f6"
-                  radius={[4, 4, 0, 0]}
+                  fill="var(--chart-2)"
+                  radius={[6, 6, 0, 0]}
                 />
               </BarChart>
             </ResponsiveContainer>

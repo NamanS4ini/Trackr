@@ -17,6 +17,17 @@ Trackr is designed for people who want one place to manage habits, plan the day,
 - Export/import data management for backups and migration
 - Year archive support for historical data snapshots
 
+## Everyday tools
+
+- **Track** shows a priority-weighted progress ring. Set a target and unit when adding or editing a habit, then log a total or use the step buttons. Quantity determines progress for measured habits, including when they have linked tasks.
+- **Focus** starts a 15, 25 or 45 minute session for one of today's unfinished tasks. Closing the dialog ends the timer. Complete the task explicitly when finished.
+- **Review missed days** lets you inspect any past date without saving recurring copies just for viewing. Move unfinished work to today or later. A moved repeat becomes a one-time task and the series continues on its normal schedule.
+- **Plan** previews the next five occurrences, excluding skips, pauses and vacations. Use Arrange to drag tasks into order or onto an available date in the week strip. The calendar action on a task supports other dates. Use Hide done to collapse completed items.
+- **Dashboard** compares the last four complete seven-day periods through yesterday. It shows the strongest weekday and the habit with the most missed days for your current schedule.
+- **Manage** offers compact and comfortable spacing and a vacation calendar. Both endpoints of a break are included. Habit tracking and recurring tasks pause, one-time tasks stay available, and streaks skip the break.
+- **Ctrl+K or Cmd+K** searches saved habits, tasks and notes on this device. Use the search icon on phones.
+- Morning, afternoon and evening illustrations change at 05:00, 12:00 and 18:00 local time. See [artwork notes](docs/artwork.md).
+
 ## 🗺️ Routes
 
 - `/` - landing page
@@ -24,6 +35,7 @@ Trackr is designed for people who want one place to manage habits, plan the day,
 - `/manage` - habit management and data controls
 - `/track` - daily habit tracking view
 - `/plan` - task planner
+- `/schedules` - active, upcoming and paused recurring tasks
 - `/notes` - notes archive
 - `/notes/[date]` - detailed notes view for a specific day
 
@@ -51,16 +63,26 @@ Trackr is designed for people who want one place to manage habits, plan the day,
 - Plan tasks for today or any future date
 - Attach a task to a habit or keep it standalone
 - Assign task priority levels for weighted scoring
-- Enable recurring tasks that propagate to the next day
+- Jump to any date with the date picker. Past dates are read-only.
+- Repeat tasks daily, on weekdays, on weekends or on selected days. If the selected date is off schedule, the task starts on the next matching date.
+- Open Schedules to pause, resume or end repeats. Pausing keeps completed tasks. Resuming skips the paused interval.
 - Edit a task for just one day or for all future occurrences
 - Delete a task for just one day or for all future occurrences
 - Use popover confirmations instead of native browser alerts
+- Undo deletion of a task, schedule, habit or note from the notification for 12 seconds. Undo keeps unrelated changes and declines to overwrite a newer edit to the same record.
+
+### Keyboard shortcuts
+
+Press `Q` for quick task entry and `Enter` to save. Quick tasks use medium priority and the planner's selected date when it is today or later. Elsewhere they default to today.
+
+Press `?` to open the shortcut guide. The keys `T`, `P`, `S`, `D`, `N` and `M` open Track, Plan, Schedules, Dashboard, Notes and Manage. Shortcuts pause while you type or use a dialog.
 
 ### 📈 Analytics And Visualizations
 
 - Stats cards for daily score, completion rate, total habits, and all-time completions
 - Weekly score trend chart
 - Weekly comparison bar chart
+- Weekly report with weighted points, scheduled completions and four weeks of per-habit consistency. In a partial week, comparisons use the same elapsed weekdays and current active schedules.
 - Year heatmap calendar with score-based coloring
 - Month-by-month horizontal calendar layout
 - Year switching based on tracked data
@@ -75,10 +97,18 @@ Trackr is designed for people who want one place to manage habits, plan the day,
 
 ### 💾 Data Management
 
-- Export all app data as JSON
+- Export habits, entries, planned tasks, recurring exceptions and daily notes as JSON
 - Import a backup JSON file
 - Review archived years
 - Keep all user data local to the browser
+- Manage offers in-app backup reminders every day, week (default) or 30 days, plus an off option. Export starts a local JSON download. Trackr cannot tell if you cancel the download.
+- The storage indicator estimates Trackr data size from local storage keys and values. It warns at 4 MiB. Actual browser limits vary.
+
+### Install and work offline
+
+Run `npm run build` followed by `npm start` on localhost or serve a production build over HTTPS. Open Manage while connected and wait for **Ready for offline use**. Install from Manage when supported, use your browser's install menu or choose **Share → Add to Home Screen** on iOS.
+
+The service worker caches the app pages, icons, scripts, styles and fonts. Data stays in local storage for this browser and origin. Keep a backup before clearing site data or changing browsers. Close all open Trackr tabs to let a waiting app update activate.
 
 ## ⚖️ Scoring Model
 
@@ -219,6 +249,10 @@ npm run dev
 ```
 
 Open `http://localhost:3000` in your browser.
+
+### Tests
+
+Run `npm test` to check scheduling, habit progress, streaks, reminders, undo, reports, backups and year rollover against isolated in-memory storage.
 
 ### 🔍 Lint
 

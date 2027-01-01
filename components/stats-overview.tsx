@@ -1,9 +1,10 @@
 'use client';
 
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Habit, HabitEntry, PRIORITY_VALUES } from '@/lib/types';
-import { calculateDailyScore, getToday, getActiveHabitsForDate } from '@/lib/utils-habit';
-import { TrendingUp, Target, Flame, Award } from 'lucide-react';
+import { Card } from '@/components/ui/card';
+import { Habit, HabitEntry } from '@/lib/types';
+import { useHabits } from './habit-provider';
+import { todayProgress } from '@/lib/utils-habit';
+import { TrendingUp, Target, Layers, Award } from 'lucide-react';
 
 interface StatsOverviewProps {
   habits: Habit[];
@@ -11,73 +12,54 @@ interface StatsOverviewProps {
 }
 
 export function StatsOverview({ habits, entries }: StatsOverviewProps) {
-  const today = getToday();
-  const todayScore = calculateDailyScore(habits, entries, today);
-  
+  const { today, vacations } = useHabits();
   const activeHabits = habits.filter(h => !h.archived);
-  const todayActiveHabits = getActiveHabitsForDate(activeHabits, today);
-  const todayEntries = entries.filter(e => e.date === today && e.completed);
-  
-  const maxPossibleScore = todayActiveHabits.reduce((sum, habit) => {
-    return sum + PRIORITY_VALUES[habit.priority];
-  }, 0);
-
-  const completionPercentage = maxPossibleScore > 0 
-    ? Math.round((todayScore / maxPossibleScore) * 100) 
-    : 0;
-
+  const { due, done, score: todayScore, percent: completionPercentage } = todayProgress(habits, entries, today, vacations);
   const totalCompletions = entries.filter(e => e.completed).length;
 
   const stats = [
     {
-      title: "Today's Score",
+      title: "Today's score",
       value: todayScore.toFixed(1),
-      subtitle: `${todayEntries.length} of ${todayActiveHabits.length} habits`,
+      subtitle: `${done} of ${due.length} habits`,
       icon: Target,
-      color: '#3b82f6',
+      color: 'var(--chart-1)',
     },
     {
-      title: 'Completion Rate',
+      title: 'Completion',
       value: `${completionPercentage}%`,
       subtitle: 'Today\'s progress',
       icon: TrendingUp,
-      color: '#10b981',
+      color: 'var(--chart-2)',
     },
     {
-      title: 'Total Habits',
+      title: 'Active habits',
       value: activeHabits.length,
       subtitle: `${habits.filter(h => h.archived).length} archived`,
-      icon: Flame,
-      color: '#f59e0b',
+      icon: Layers,
+      color: 'var(--chart-3)',
     },
     {
-      title: 'All Time',
+      title: 'All time',
       value: totalCompletions,
       subtitle: 'Total completions',
       icon: Award,
-      color: '#8b5cf6',
+      color: 'var(--chart-4)',
     },
   ];
 
   return (
-    <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-      {stats.map((stat) => {
-        const Icon = stat.icon;
-        return (
-          <Card key={stat.title}>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">{stat.title}</CardTitle>
-              <Icon className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold" style={{ color: stat.color }}>
-                {stat.value}
-              </div>
-              <p className="text-xs text-muted-foreground mt-1">{stat.subtitle}</p>
-            </CardContent>
-          </Card>
-        );
-      })}
-    </div>
+    <Card data-metrics="" className="grid grid-cols-2 gap-0 overflow-hidden py-0 sm:grid-cols-4">
+      {stats.map(({ title, value, subtitle, color, icon: Icon }) => (
+        <div key={title} className="relative border-l px-4 py-3 odd:max-sm:border-l-0 max-sm:nth-[-n+2]:border-b first:border-l-0 sm:py-5 lg:px-6">
+          <div className="flex items-center gap-2 text-xs font-medium text-zinc-300 md:text-sm">
+            <Icon className="size-4" style={{ color }} />
+            {title}
+          </div>
+          <div className="mt-1 text-2xl font-semibold tracking-tight tabular-nums md:text-3xl">{value}</div>
+          <p className="mt-0.5 text-xs text-muted-foreground">{subtitle}</p>
+        </div>
+      ))}
+    </Card>
   );
 }

@@ -6,6 +6,7 @@ import { motion } from 'framer-motion';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import AppLayout from '@/components/app-layout';
+import NoteDetail from '@/components/note-detail';
 import { storage } from '@/lib/storage';
 import { DayNote } from '@/lib/types';
 import { format, parseISO } from 'date-fns';
@@ -20,9 +21,14 @@ interface DateWithNotes {
 export default function NotesPage() {
   const [datesWithNotes, setDatesWithNotes] = useState<DateWithNotes[]>([]);
   const [mounted, setMounted] = useState(false);
+  const [offlineDate, setOfflineDate] = useState<string>();
 
   useEffect(() => {
     setMounted(true);
+    const date = new URLSearchParams(window.location.search).get('date');
+    if (date && /^\d{4}-\d{2}-\d{2}$/.test(date) && !isNaN(parseISO(date).getTime())) {
+      setOfflineDate(date);
+    }
     
     // Get all dates with daily notes
     const dayNotes = storage.getDayNotes();
@@ -49,6 +55,7 @@ export default function NotesPage() {
     setDatesWithNotes(combined);
   }, []);
 
+  if (offlineDate) return <NoteDetail date={offlineDate} />;
   if (!mounted) {
     return (
       <AppLayout>
@@ -63,8 +70,7 @@ export default function NotesPage() {
     <AppLayout>
       <div className="space-y-6">
         <div className="flex items-center gap-3">
-          <FileText className="h-6 w-6 text-blue-400" />
-          <h1 className="text-2xl font-bold">Daily Notes</h1>
+          <h1 className="workspace-title">Daily notes</h1>
           <Badge variant="outline" className="ml-2">
             {datesWithNotes.length} {datesWithNotes.length === 1 ? 'date' : 'dates'}
           </Badge>
@@ -72,12 +78,13 @@ export default function NotesPage() {
 
         {datesWithNotes.length === 0 ? (
           <Card className="border-zinc-800">
-            <CardContent className="p-12 text-center text-muted-foreground">
-              <FileText className="h-12 w-12 mx-auto mb-4 opacity-50" />
-              <p className="text-lg mb-2">No notes yet</p>
+            <CardContent className="px-5 py-10 text-center text-muted-foreground">
+              <FileText className="size-12 rounded-xl bg-primary/10 p-3 text-primary mx-auto mb-4" />
+              <p className="text-lg font-medium text-foreground mb-2">No notes yet</p>
               <p className="text-sm">
-                Add daily notes or habit notes from the Track page to see them here
+                Your daily notes and habit notes will appear here.
               </p>
+              <Link className="mt-5 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline" href="/track">Write a note in Track <ChevronRight className="size-4" /></Link>
             </CardContent>
           </Card>
         ) : (
@@ -91,10 +98,10 @@ export default function NotesPage() {
                   key={item.date}
                   initial={{ opacity: 0, y: 20 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.3, delay: index * 0.05 }}
+                  transition={{ duration: 0.3, delay: Math.min(index, 5) * 0.04 }}
                 >
                   <Link href={`/notes/${item.date}`}>
-                    <Card className="border-zinc-800 hover:bg-zinc-900/50 transition-all cursor-pointer group">
+                    <Card className="py-0 hover:border-primary/40 hover:bg-secondary transition-colors cursor-pointer group">
                       <CardContent className="p-4">
                         <div className="flex items-start gap-4">
                           <div className="flex-shrink-0">
@@ -113,7 +120,7 @@ export default function NotesPage() {
                           </div>
 
                           <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 mb-2">
+                            <div className="flex flex-wrap items-center gap-2 mb-2">
                               <h3 className="text-base font-semibold">
                                 {format(date, 'EEEE, MMMM d, yyyy')}
                               </h3>
@@ -127,7 +134,7 @@ export default function NotesPage() {
                               )}
                             </div>
                             {item.dayNote ? (
-                              <p className="text-sm text-muted-foreground line-clamp-2">
+                              <p className="text-sm text-muted-foreground wrap-anywhere line-clamp-2">
                                 {item.dayNote.note}
                               </p>
                             ) : (

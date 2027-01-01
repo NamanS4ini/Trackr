@@ -1,20 +1,26 @@
 'use client';
 
+import { useSortable } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import { GripVertical, CalendarArrowUp } from 'lucide-react';
+import { getToday } from '@/lib/utils-habit';
+import { moveOccurrence } from './day-tools';
 import { useState, useEffect } from 'react';
-import { PlannedTask, Habit, PRIORITY_COLORS } from '@/lib/types';
+import { PlannedTask, Habit } from '@/lib/types';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { HabitDot, PriorityPill, TimeStatusPill, type TimeStatus } from './habit-indicators';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { EditTaskDialog } from './edit-task-dialog';
-import { Trash2, Repeat, Pencil, Clock, ArrowUpDown, Globe, Shield, ExternalLink } from 'lucide-react';
+import { ListChecks, Trash2, Repeat, Pencil, Clock, Globe, Shield, ExternalLink } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { format } from 'date-fns';
+import { repeatLabel } from '@/lib/recurrence';
 
 // ─── Time Status Helpers (duplicated from habit-checklist for standalone use) ──
 
-type TimeStatus = 'completed' | 'running' | 'missed' | 'upcoming' | 'no-time';
 
 function hhmm(time: string): number {
   const [h, m] = time.split(':').map(Number);
@@ -66,22 +72,6 @@ function statusSortWeight(s: TimeStatus): number {
   }
 }
 
-const STATUS_CARD_CLASS: Record<TimeStatus, string> = {
-  running: 'border-l-4 border-l-blue-500',
-  missed: 'border-l-4 border-l-red-500',
-  upcoming: 'border-l-4 border-l-green-500',
-  completed: '',
-  'no-time': '',
-};
-
-const STATUS_TIME_COLOR: Record<TimeStatus, string> = {
-  running: 'text-blue-400',
-  missed: 'text-red-400',
-  upcoming: 'text-green-400',
-  completed: 'text-muted-foreground',
-  'no-time': 'text-muted-foreground',
-};
-
 // ─── TaskList Component ────────────────────────────────────────────────────────
 
 interface TaskListProps {
@@ -121,7 +111,15 @@ export function TaskList({
   }, [effectiveDate, today]);
 
   if (tasks.length === 0) {
-    return <div className="text-center py-8 text-muted-foreground">No tasks planned yet</div>;
+    return (
+      <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-4 py-9 text-center">
+        <ListChecks className="size-10 rounded-xl bg-primary/10 p-2 text-primary" />
+        <p className="font-medium">No tasks for this day</p>
+        {effectiveDate >= today && (
+          <p className="text-sm text-muted-foreground">Use Add Task to plan a one-time or recurring task.</p>
+        )}
+      </div>
+    );
   }
 
   // Sort tasks if requested
@@ -140,6 +138,7 @@ export function TaskList({
   const renderTask = (task: PlannedTask) => (
     <TaskItem
       key={task.id}
+      arrange={!groupByHabit && allowDelete && !sortByTime}
       task={task}
       date={effectiveDate}
       habits={habits}
@@ -172,7 +171,7 @@ export function TaskList({
               {habit ? (
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
                   <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
-                    <div className="w-4 h-4 rounded-full shrink-0" style={{ backgroundColor: habit.color }} />
+                    <HabitDot color={habit.color} icon={habit.icon} />
                     <h3 className="font-semibold text-base sm:text-lg">{habit.name}</h3>
                     <Badge variant="outline" className="text-xs">{completedCount}/{totalCount} tasks</Badge>
                   </div>
@@ -185,7 +184,7 @@ export function TaskList({
                 </div>
               )}
 
-              <div className="space-y-2 ml-7">{habitTasks.map((t) => renderTask(t))}</div>
+              <div className="space-y-2">{habitTasks.map((t) => renderTask(t))}</div>
             </div>
           );
         })}
@@ -199,6 +198,7 @@ export function TaskList({
 // ─── TaskItem Component ────────────────────────────────────────────────────────
 
 interface TaskItemProps {
+  arrange: boolean;
   task: PlannedTask;
   date: string;
   habits: Habit[];
@@ -209,7 +209,9 @@ interface TaskItemProps {
   allowDelete: boolean;
 }
 
-function TaskItem({ task, date, habits, onToggle, onDelete, onEdit, readOnly, allowDelete }: TaskItemProps) {
+function TaskItem({ arrange, task, date, habits, onToggle, onDelete, onEdit, readOnly, allowDelete }: TaskItemProps) {
+  const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: task.id, disabled: !arrange });
+  const [moveOpen, setMoveOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deletePopoverOpen, setDeletePopoverOpen] = useState(false);
   const [editChoiceOpen, setEditChoiceOpen] = useState(false);
@@ -217,8 +219,6 @@ function TaskItem({ task, date, habits, onToggle, onDelete, onEdit, readOnly, al
   const [editMode, setEditMode] = useState<'day-only' | 'all-future'>('day-only');
 
   const status = getTaskTimeStatus(task, date);
-  const borderClass = STATUS_CARD_CLASS[status];
-  const timeColor = STATUS_TIME_COLOR[status];
   const timeRange = formatTimeRange(task.scheduledStart, task.scheduledEnd);
 
   const handleDelete = (mode: 'day-only' | 'all-future' = 'day-only') => {
@@ -234,38 +234,40 @@ function TaskItem({ task, date, habits, onToggle, onDelete, onEdit, readOnly, al
   };
 
   return (
-    <Card className={cn(
-      'p-3 sm:p-4 transition-all overflow-hidden',
-      borderClass,
-      task.completed && 'opacity-60',
+    <Card ref={setNodeRef} data-task-row="" id={'task-' + task.id}
+      style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.25 : undefined }}
+      className={cn(
+      'bg-zinc-900 p-3 sm:p-4 transition-colors overflow-hidden',
+      task.completed && 'bg-[#102336]',
       isDeleting && 'opacity-30'
     )}>
       <div className="flex items-start gap-2 sm:gap-3">
-        <Checkbox checked={task.completed} onCheckedChange={() => onToggle(task.id)} disabled={readOnly} className="mt-1 shrink-0" />
+        {arrange && <button type="button" {...attributes} {...listeners} aria-label={'Drag ' + task.title}
+          className="touch-none cursor-grab text-muted-foreground hover:text-white active:cursor-grabbing"><GripVertical className="size-5" /></button>}
+        <Checkbox aria-label={task.title} checked={task.completed} onCheckedChange={() => onToggle(task.id)} disabled={readOnly} className="mt-0.5 size-5 shrink-0 border-zinc-500" />
 
         <div className="flex-1 min-w-0">
           <div className="flex flex-col sm:flex-row items-start justify-between gap-2">
-            <div className="flex-1 w-full">
-              <p className={cn('font-medium text-sm sm:text-base wrap-break-word', task.completed && 'line-through text-muted-foreground')}>
+            <div className="min-w-0 flex-1 w-full">
+              <p className={cn('font-medium text-sm sm:text-base wrap-anywhere', task.completed && 'line-through text-muted-foreground')}>
+                {arrange && task.habitId && <span className="block text-xs text-primary">{habits.find(h => h.id === task.habitId)?.name}</span>}
                 {task.title}
                 {task.recurring && (
                   <Badge variant="outline" className="ml-2 text-xs h-4 px-1">
                     <Repeat className="w-3 h-3 mr-1" />
-                    Daily
+                    {repeatLabel(task.repeatDays)}
                   </Badge>
                 )}
               </p>
-              {task.description && <p className="text-xs sm:text-sm text-muted-foreground mt-1 wrap-break-word">{task.description}</p>}
+              {task.description && <p className="text-xs sm:text-sm text-muted-foreground mt-1 wrap-anywhere">{task.description}</p>}
 
               {/* Time and extension badges */}
               <div className="flex flex-wrap items-center gap-2 mt-1">
+                <TimeStatusPill status={status} />
                 {timeRange && (
-                  <span className={cn('inline-flex items-center gap-1 text-xs', timeColor)}>
+                  <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                     <Clock className="w-3 h-3" />
                     {timeRange}
-                    {status === 'running' && (
-                      <span className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse" />
-                    )}
                   </span>
                 )}
 
@@ -296,19 +298,33 @@ function TaskItem({ task, date, habits, onToggle, onDelete, onEdit, readOnly, al
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <Badge
-                variant="secondary"
-                style={{
-                  backgroundColor: PRIORITY_COLORS[task.priority] + '20',
-                  color: PRIORITY_COLORS[task.priority],
-                  borderColor: PRIORITY_COLORS[task.priority],
-                }}
-                className="text-xs capitalize"
-              >
-                {task.priority}
-              </Badge>
+            <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+              <PriorityPill priority={task.priority} />
 
+              {!task.completed && (
+                <Popover open={moveOpen} onOpenChange={setMoveOpen}>
+                  <PopoverTrigger asChild>
+                    <Button variant="ghost" size="icon-sm" aria-label={'Move ' + task.title} title="Move to date"><CalendarArrowUp /></Button>
+                  </PopoverTrigger>
+                  <PopoverContent>
+                    <form className="grid gap-3 text-sm" onSubmit={event => {
+                      event.preventDefault();
+                      const target = String(new FormData(event.currentTarget).get('day'));
+                      if (target === date) return;
+                      setMoveOpen(false);
+                      moveOccurrence(task, target);
+                    }}>
+                      <label>Move to date
+                        <input className="mt-2 w-full rounded-md border bg-secondary p-2" type="date" min={getToday()} max="9999-12-31"
+                          required name="day" defaultValue={date !== getToday() ? getToday() : undefined}
+                          onChange={e => e.target.setCustomValidity(e.target.value === date ? 'Choose another date.' : '')} />
+                      </label>
+                      {task.recurring && <p className="text-xs text-muted-foreground">Only this occurrence moves. It becomes a separate one-time task.</p>}
+                      <Button size="sm">Move task</Button>
+                    </form>
+                  </PopoverContent>
+                </Popover>
+              )}
               {allowDelete && (
                 <div className="flex items-center gap-2">
                   {task.recurring ? (
@@ -337,21 +353,29 @@ function TaskItem({ task, date, habits, onToggle, onDelete, onEdit, readOnly, al
 
                   <Popover open={deletePopoverOpen} onOpenChange={setDeletePopoverOpen}>
                     <PopoverTrigger asChild>
-                      <Button variant="ghost" size="sm" onClick={() => setDeletePopoverOpen(true)} className="h-8 w-8 p-0 text-destructive cursor-pointer" disabled={isDeleting}>
+                      <Button variant="ghost" size="sm" aria-label="Delete task" className="h-8 w-8 p-0 text-destructive cursor-pointer" disabled={isDeleting}>
                         <Trash2 className="w-4 h-4" />
                       </Button>
                     </PopoverTrigger>
-                    {task.recurring && (
+                    {task.recurring ? (
                       <PopoverContent className="w-80">
                         <div className="space-y-4">
                           <div className="space-y-2">
                             <h4 className="font-semibold text-sm">Delete this recurring task?</h4>
-                            <p className="text-xs text-muted-foreground">This task repeats daily. How would you like to delete it?</p>
+                            <p className="text-xs text-muted-foreground">Choose which dates to remove from the schedule.</p>
                           </div>
                           <div className="flex flex-col gap-2">
-                            <Button size="sm" variant="outline" onClick={() => handleDelete('day-only')} className="justify-start">Delete for today only</Button>
-                            <Button size="sm" variant="destructive" onClick={() => handleDelete('all-future')} className="justify-start">Delete all future occurrences</Button>
+                            <Button size="sm" variant="outline" onClick={() => handleDelete('day-only')} className="justify-start">Delete this date only</Button>
+                            <Button size="sm" variant="destructive" onClick={() => handleDelete('all-future')} className="justify-start">Delete this and all future dates</Button>
                           </div>
+                        </div>
+                      </PopoverContent>
+                    ) : (
+                      <PopoverContent className="w-64 space-y-3">
+                        <h4 className="font-semibold text-sm">Delete this task?</h4>
+                        <div className="flex gap-2">
+                          <Button size="sm" variant="outline" onClick={() => setDeletePopoverOpen(false)}>Cancel</Button>
+                          <Button size="sm" variant="destructive" onClick={() => handleDelete()}>Delete</Button>
                         </div>
                       </PopoverContent>
                     )}

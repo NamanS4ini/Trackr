@@ -12,10 +12,9 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
+import { HabitDot, PriorityPill } from './habit-indicators';
 import { ConfirmationPopover } from '@/components/ui/confirmation-popover';
 import { Archive, ArchiveRestore, Trash2 } from 'lucide-react';
-import { PRIORITY_COLORS, PRIORITY_VALUES } from '@/lib/types';
 
 interface ArchivedHabitsDialogProps {
   habits: Habit[];
@@ -35,7 +34,7 @@ export function ArchivedHabitsDialog({ habits, stats, onUpdate, onDelete }: Arch
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline" className="gap-2">
+        <Button id="archived" variant="outline" className="gap-2">
           <Archive className="h-4 w-4" />
           View Archived Habits ({archivedHabits.length})
         </Button>
@@ -57,26 +56,14 @@ export function ArchivedHabitsDialog({ habits, stats, onUpdate, onDelete }: Arch
             {archivedHabits.map(habit => {
               const habitStats = stats[habit.id];
               return (
-                <Card key={habit.id} className="border-zinc-800">
-                  <div
-                    className="absolute top-0 left-0 w-1 h-full"
-                    style={{ backgroundColor: habit.color }}
-                  />
-                  <CardContent className="p-3 pl-4">
+                <Card key={habit.id} className="border-zinc-800 py-0">
+
+                  <CardContent className="p-3">
                     <div className="flex items-center gap-3">
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 mb-1">
-                          <h3 className="text-base font-medium">{habit.name}</h3>
-                          <Badge
-                            variant="outline"
-                            className="text-xs px-2 py-0.5 h-5"
-                            style={{
-                              borderColor: PRIORITY_COLORS[habit.priority],
-                              color: PRIORITY_COLORS[habit.priority]
-                            }}
-                          >
-                            {PRIORITY_VALUES[habit.priority]}
-                          </Badge>
+                          <h3 className="text-base font-medium"><span className="mr-2 inline-flex align-middle"><HabitDot color={habit.color} icon={habit.icon} /></span>{habit.name}</h3>
+                          <PriorityPill priority={habit.priority} points />
                         </div>
                         {habit.description && (
                           <p className="text-sm text-muted-foreground">{habit.description}</p>

@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Download, Upload } from 'lucide-react';
+import { downloadBackup } from '@/lib/backup';
+import { BackupStatus } from './backup-status';
 import { storage } from '@/lib/storage';
 import { ArchivedHabitsDialog } from './archived-habits-dialog';
 import { ConfirmationPopover } from '@/components/ui/confirmation-popover';
@@ -18,19 +20,6 @@ interface DataManagementProps {
 
 export function DataManagement({ habits = [], stats = {}, onUpdate = () => { }, onDelete = () => { } }: DataManagementProps) {
   const [importing, setImporting] = useState(false);
-
-  const handleExport = () => {
-    const data = storage.exportData();
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `habit-tracker-backup-${new Date().toISOString().split('T')[0]}.json`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  };
 
   const handleImport = () => {
     const input = document.createElement('input');
@@ -62,14 +51,15 @@ export function DataManagement({ habits = [], stats = {}, onUpdate = () => { }, 
   };
 
   return (
-    <Card>
+    <Card className="gap-0 py-0">
       <CardHeader className="p-4 sm:p-6">
-        <CardTitle className="text-base sm:text-lg">Data Management</CardTitle>
+        <CardTitle className="text-base sm:text-lg">Data management</CardTitle>
       </CardHeader>
-      <CardContent className="p-4 sm:p-6 pt-0">
+      <CardContent className="p-4 pt-0 sm:p-6 sm:pt-0">
         <div className="space-y-3">
+          <BackupStatus settings />
           <div className="flex flex-col sm:flex-row gap-2">
-            <Button onClick={handleExport} variant="outline" className="gap-2 w-full sm:w-auto text-sm">
+            <Button onClick={downloadBackup} variant="outline" className="gap-2 w-full sm:w-auto text-sm">
               <Download className="h-4 w-4" />
               Export Data
             </Button>
@@ -84,8 +74,8 @@ export function DataManagement({ habits = [], stats = {}, onUpdate = () => { }, 
                   {importing ? 'Importing...' : 'Import Data'}
                 </Button>
               }
-              title="Replace all current data?"
-              description="This will overwrite your habits, entries, and settings."
+              title="Restore a backup?"
+              description="This replaces your habits and entries. If the backup includes tasks or daily notes, those will also be replaced."
               confirmLabel="Continue"
               onConfirm={handleImport}
               className="w-96"
@@ -100,7 +90,7 @@ export function DataManagement({ habits = [], stats = {}, onUpdate = () => { }, 
             />
           </div>
           <p className="text-xs text-muted-foreground">
-            Export your data as JSON for backup or import previously exported data. Years are automatically archived on January 1st and can be viewed in the heatmap dropdown.
+            Back up habits, entries, tasks, recurring schedules and daily notes as JSON. View archived years in the heatmap dropdown.
           </p>
         </div>
       </CardContent>

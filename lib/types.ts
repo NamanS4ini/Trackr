@@ -1,6 +1,18 @@
 export type Priority = 'low' | 'medium' | 'high' | 'critical';
 
+export interface Vacation {
+  start: string;
+  end: string; // Inclusive, local calendar days
+}
+
+export interface HabitGoal {
+  target: number;
+  unit: string;
+}
+
 export interface Habit {
+  icon?: string;
+  goal?: HabitGoal;
   id: string;
   name: string;
   description: string;
@@ -20,6 +32,7 @@ export interface Habit {
 }
 
 export interface HabitEntry {
+  amount?: number;
   habitId: string;
   date: string; // ISO date string (YYYY-MM-DD)
   completed: boolean;
@@ -40,7 +53,9 @@ export interface PlannedTask {
   completedAt?: string;
   createdAt: string;
   order: number;
-  recurring?: boolean; // If true, task will be copied to next day when completed
+  recurring?: boolean; // Repeats daily, independently of completion
+  seriesId?: string; // Stable across daily copies, renames and habit changes
+  repeatDays?: number[]; // Sunday = 0. Omitted for daily schedules.
   scheduledStart?: string; // "HH:MM" (24h) — start of the scheduled time window
   scheduledEnd?: string;   // "HH:MM" (24h) — end of the scheduled time window
   url?: string;            // URL to auto-open when task starts (extension feature)

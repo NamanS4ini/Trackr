@@ -29,18 +29,18 @@ export function ChartFormatSettings() {
   }
 
   return (
-    <Card className="border-zinc-800">
-      <CardHeader className="pb-3">
+    <Card className="gap-4">
+      <CardHeader>
         <div className="flex items-center gap-2">
           <BarChart3 className="h-5 w-5" />
-          <CardTitle className="text-lg">Default Chart Format</CardTitle>
+          <CardTitle className="text-lg">Dashboard charts</CardTitle>
         </div>
         <CardDescription>Choose the default time range for dashboard charts</CardDescription>
       </CardHeader>
       <CardContent>
         <div className="flex items-center gap-4">
           <Label htmlFor="chart-format" className="text-sm font-medium">
-            Default Format:
+            Time range
           </Label>
           <Select value={chartFormat} onValueChange={handleChange}>
             <SelectTrigger id="chart-format" className="w-40">

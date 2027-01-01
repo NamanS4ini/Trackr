@@ -20,9 +20,9 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
+import { HabitDot, PriorityPill } from './habit-indicators';
 import { ConfirmationPopover } from '@/components/ui/confirmation-popover';
-import { Habit, HabitStats, PRIORITY_COLORS, PRIORITY_VALUES } from '@/lib/types';
+import { Habit, HabitStats } from '@/lib/types';
 import { Pencil, Trash2, Archive, ArchiveRestore, GripVertical } from 'lucide-react';
 import { EditHabitDialog } from './edit-habit-dialog';
 
@@ -67,19 +67,18 @@ function SortableHabit({ habit, stats, onUpdate, onDelete, showArchiveToggle = t
   return (
     <>
       <Card
+        data-manage-row="" id={`habit-${habit.id}`}
         ref={setNodeRef}
         style={style}
-        className="relative overflow-hidden border-zinc-800 hover:bg-zinc-900/30 transition-colors"
+        className="relative overflow-hidden py-0 hover:bg-zinc-900 transition-colors"
       >
-        <div
-          className="absolute top-0 left-0 w-1 h-full"
-          style={{ backgroundColor: habit.color }}
-        />
-        <CardContent className="p-3 sm:p-4 pl-4 sm:pl-5">
+
+        <CardContent className="p-4 sm:p-5">
           <div className="flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-2">
             <button
               className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground transition-colors self-start lg:self-center shrink-0"
               {...attributes}
+              aria-label={`Reorder ${habit.name}`}
               {...listeners}
             >
               <GripVertical className="h-4 w-4" />
@@ -87,17 +86,8 @@ function SortableHabit({ habit, stats, onUpdate, onDelete, showArchiveToggle = t
 
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-sm sm:text-base font-medium">{habit.name}</h3>
-                <Badge
-                  variant="outline"
-                  className="text-xs px-2 py-0.5 h-5"
-                  style={{
-                    borderColor: PRIORITY_COLORS[habit.priority],
-                    color: PRIORITY_COLORS[habit.priority]
-                  }}
-                >
-                  {PRIORITY_VALUES[habit.priority]}
-                </Badge>
+                <h3 className="wrap-anywhere text-sm sm:text-base font-medium"><span className="mr-2 inline-flex align-middle"><HabitDot color={habit.color} icon={habit.icon} /></span>{habit.name}</h3>
+                <PriorityPill priority={habit.priority} points />
               </div>
               {habit.description && (
                 <p className="text-xs sm:text-sm text-muted-foreground mt-1 line-clamp-2">{habit.description}</p>
@@ -127,8 +117,9 @@ function SortableHabit({ habit, stats, onUpdate, onDelete, showArchiveToggle = t
               <Button
                 variant="ghost"
                 size="sm"
+                aria-label={`Edit ${habit.name}`}
                 onClick={() => setShowEdit(true)}
-                className="h-7 w-7 p-0"
+                className="size-9 p-0"
               >
                 <Pencil className="h-3.5 w-3.5" />
               </Button>
@@ -136,8 +127,9 @@ function SortableHabit({ habit, stats, onUpdate, onDelete, showArchiveToggle = t
                 <Button
                   variant="ghost"
                   size="sm"
+                  aria-label={`${habit.archived ? "Restore" : "Archive"} ${habit.name}`}
                   onClick={toggleArchive}
-                  className="h-7 w-7 p-0"
+                  className="size-9 p-0"
                 >
                   {habit.archived ? (
                     <ArchiveRestore className="h-3.5 w-3.5" />
@@ -151,13 +143,14 @@ function SortableHabit({ habit, stats, onUpdate, onDelete, showArchiveToggle = t
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="h-7 w-7 p-0 text-destructive hover:text-destructive"
+                    aria-label={`Delete ${habit.name}`}
+                    className="size-9 p-0 text-destructive hover:text-destructive"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </Button>
                 }
                 title="Delete this habit?"
-                description="This cannot be undone."
+                description="This removes the habit and its tracked history."
                 confirmLabel="Delete"
                 onConfirm={() => onDelete(habit.id)}
               />

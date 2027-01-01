@@ -28,18 +28,18 @@ export function StartPageSettings() {
   }
 
   return (
-    <Card className="border-zinc-800">
-      <CardHeader className="pb-3">
+    <Card className="gap-4">
+      <CardHeader>
         <div className="flex items-center gap-2">
           <Home className="h-5 w-5" />
-          <CardTitle className="text-lg">Start Page</CardTitle>
+          <CardTitle className="text-lg">Start page</CardTitle>
         </div>
         <CardDescription>Choose which page to show when you open Trackr</CardDescription>
       </CardHeader>
       <CardContent>
         <div className="flex items-center gap-4">
           <Label htmlFor="start-page" className="text-sm font-medium">
-            Default Page:
+            Default page
           </Label>
           <Select value={startPage} onValueChange={handleChange}>
             <SelectTrigger id="start-page" className="w-40">

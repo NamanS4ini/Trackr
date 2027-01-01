@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { HabitDot } from './habit-indicators';
 import { Badge } from '@/components/ui/badge';
 import { ConfirmationPopover } from '@/components/ui/confirmation-popover';
 import { Habit, HabitStats } from '@/lib/types';
@@ -34,14 +35,11 @@ export function HabitCard({ habit, stats, onUpdate, onDelete }: HabitCardProps) 
   return (
     <>
       <Card className="relative overflow-hidden">
-        <div
-          className="absolute top-0 left-0 w-1 h-full"
-          style={{ backgroundColor: habit.color }}
-        />
+
         <CardHeader className="pl-4">
           <div className="flex items-start justify-between">
             <div className="flex-1">
-              <CardTitle className="text-lg">{habit.name}</CardTitle>
+              <CardTitle className="text-lg"><span className="mr-2 inline-flex align-middle"><HabitDot color={habit.color} icon={habit.icon} /></span>{habit.name}</CardTitle>
               {habit.description && (
                 <p className="text-sm text-muted-foreground mt-1">{habit.description}</p>
               )}

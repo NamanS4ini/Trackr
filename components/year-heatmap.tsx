@@ -11,7 +11,8 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { Habit, HabitEntry } from '@/lib/types';
-import { calculateDailyScore } from '@/lib/utils-habit';
+import { parseISO } from 'date-fns';
+import { calculateDailyScore, getToday } from '@/lib/utils-habit';
 import { storage } from '@/lib/storage';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
@@ -29,60 +30,37 @@ export function YearHeatmap({ habits, entries }: YearHeatmapProps) {
     const currentYear = new Date().getFullYear();
     const currentMonth = new Date().getMonth();
 
-    // Find the earliest year with activity
-    const earliestYear = useMemo(() => {
-        if (entries.length === 0) return currentYear;
-        const dates = entries.map((e) => e.date);
-        const years = dates
-            .map((date) => parseInt(date.split('-')[0]))
-            .filter((year) => !isNaN(year));
-        return Math.min(...years, currentYear);
-    }, [entries, currentYear]);
-
+    const today = getToday();
     const [selectedYear, setSelectedYear] = useState(currentYear);
     const [hoveredDate, setHoveredDate] = useState<string | null>(null);
     const monthsContainerRef = useRef<HTMLDivElement | null>(null);
 
-    // Generate a range of years from earliest activity to current year
     const availableYears = useMemo(() => {
-        const years = [];
-        for (let i = earliestYear; i <= currentYear; i++) {
-            years.push(i);
+        const years = new Set([currentYear, ...storage.getArchivedYears()]);
+        for (const entry of entries) {
+            const year = Number(entry.date.slice(0, 4));
+            if (year && year < currentYear) years.add(year);
         }
-        return years.sort((a, b) => b - a);
-    }, [earliestYear, currentYear]);
+        return [...years].sort((a, b) => b - a);
+    }, [entries, currentYear]);
 
     const { daysData, maxScore, stats } = useMemo(() => {
-        let yearHabits = habits;
-        let yearEntries = entries;
-
-        if (selectedYear !== currentYear) {
-            const yearData = storage.getYearData(selectedYear);
-            if (yearData) {
-                yearHabits = yearData.habits;
-                yearEntries = yearData.entries;
-            } else {
-                yearHabits = [];
-                yearEntries = [];
-            }
-        }
-
-        const days: DayData[] = [];
+        const archive = selectedYear === currentYear ? null : storage.getYearData(selectedYear);
+        const yearHabits = archive?.habits ?? habits;
+        const yearEntries = archive?.entries ?? entries;
+        const daysData = new Map<string, number>();
         let max = 0;
         let totalScore = 0;
         let activeDaysCount = 0;
 
-        const now = new Date();
-        const currentYearCheck = selectedYear === currentYear;
-
         for (let month = 0; month < 12; month++) {
             const daysInMonth = new Date(selectedYear, month + 1, 0).getDate();
-            const monthEnd = currentYearCheck && month === now.getMonth() ? now.getDate() : daysInMonth;
 
-            for (let day = 1; day <= monthEnd; day++) {
+            for (let day = 1; day <= daysInMonth; day++) {
                 const dateStr = `${selectedYear}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                if (dateStr > today) break;
                 const score = calculateDailyScore(yearHabits, yearEntries, dateStr);
-                days.push({ date: dateStr, score });
+                daysData.set(dateStr, score);
                 if (score > 0) {
                     totalScore += score;
                     activeDaysCount++;
@@ -92,16 +70,16 @@ export function YearHeatmap({ habits, entries }: YearHeatmapProps) {
         }
 
         return {
-            daysData: days,
+            daysData,
             maxScore: max,
             stats: {
-                totalDays: days.length,
+                totalDays: daysData.size,
                 activeDays: activeDaysCount,
                 totalScore,
-                avgScore: days.length > 0 ? totalScore / days.length : 0,
+                avgScore: daysData.size > 0 ? totalScore / daysData.size : 0,
             },
         };
-    }, [selectedYear, habits, entries, currentYear]);
+    }, [selectedYear, habits, entries, currentYear, today]);
 
     // Generate weeks organized by month for horizontal display
     const monthsData = useMemo(() => {
@@ -109,10 +87,6 @@ export function YearHeatmap({ habits, entries }: YearHeatmapProps) {
 
         for (let month = 0; month < 12; month++) {
             const daysInMonth = new Date(selectedYear, month + 1, 0).getDate();
-            const now = new Date();
-            const currentYearCheck = selectedYear === currentYear;
-            const currentMonthCheck = currentYearCheck && month === now.getMonth();
-
             const monthDays: (DayData | null)[] = [];
 
             // Add empty cells for days before month starts
@@ -124,7 +98,7 @@ export function YearHeatmap({ habits, entries }: YearHeatmapProps) {
             // Add all days in month
             for (let day = 1; day <= daysInMonth; day++) {
                 const dateStr = `${selectedYear}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-                const score = currentMonthCheck && day > now.getDate() ? 0 : calculateDailyScore(habits, entries, dateStr);
+                const score = daysData.get(dateStr) ?? 0;
                 monthDays.push({ date: dateStr, score });
             }
 
@@ -139,16 +113,16 @@ export function YearHeatmap({ habits, entries }: YearHeatmapProps) {
         }
 
         return months;
-    }, [selectedYear, habits, entries, currentYear]);
+    }, [selectedYear, daysData]);
 
     const getColorClass = (score: number): string => {
         if (score === 0) return 'bg-zinc-800';
         const intensity = Math.min(score / (maxScore || 1), 1);
-        if (intensity < 0.2) return 'bg-green-900';
-        if (intensity < 0.4) return 'bg-green-800';
-        if (intensity < 0.6) return 'bg-green-700';
-        if (intensity < 0.8) return 'bg-green-600';
-        return 'bg-green-500';
+        if (intensity < 0.2) return 'bg-[#23465a]';
+        if (intensity < 0.4) return 'bg-[#2d6271]';
+        if (intensity < 0.6) return 'bg-[#34898b]';
+        if (intensity < 0.8) return 'bg-[#48b7a8]';
+        return 'bg-chart-2';
     };
 
     const handlePrevYear = () => {
@@ -189,7 +163,7 @@ export function YearHeatmap({ habits, entries }: YearHeatmapProps) {
         <Card>
             <CardHeader>
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                    <CardTitle>Year Heatmap - {selectedYear}</CardTitle>
+                    <CardTitle>Year heatmap · {selectedYear}</CardTitle>
                     <div className="flex items-center gap-2 w-full sm:w-auto">
                         <Button
                             variant="outline"
@@ -269,13 +243,13 @@ export function YearHeatmap({ habits, entries }: YearHeatmapProps) {
                                             if (!day) {
                                                 return <div key={`${month.monthIndex}-empty-${dayIdx}`} className="w-4 h-4" />;
                                             }
-                                            const dateObj = new Date(day.date);
+                                            const dateObj = parseISO(day.date);
                                             const dateFormatted = `${dateObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
 
                                             return (
                                                 <div
                                                     key={day.date}
-                                                    className={`w-4 h-4 rounded-sm transition-all cursor-pointer hover:ring-1 hover:ring-foreground/50 ${getColorClass(day.score)}`}
+                                                    className={`w-4 h-4 rounded-[5px] transition-colors cursor-pointer hover:ring-1 hover:ring-foreground/50 ${getColorClass(day.score)}`}
                                                     onMouseEnter={() => setHoveredDate(day.date)}
                                                     onMouseLeave={() => setHoveredDate(null)}
                                                     title={`${dateFormatted}: ${day.score.toFixed(1)} pts`}
@@ -293,27 +267,27 @@ export function YearHeatmap({ habits, entries }: YearHeatmapProps) {
                 {hoveredDate && (
                     <div className="text-xs text-muted-foreground p-2 bg-secondary/30 rounded">
                         <strong>{hoveredDate}</strong>:{' '}
-                        {daysData.find((d) => d.date === hoveredDate)?.score.toFixed(1) || 0} points
+                        {daysData.get(hoveredDate)?.toFixed(1) || 0} points
                     </div>
                 )}
 
                 {/* Legend */}
-                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 text-xs text-muted-foreground">
-                    <span>Score intensity:</span>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
+                    <span className="w-full font-medium sm:w-auto">Score intensity</span>
                     <div className="flex items-center gap-1">
                         <div className="w-3 h-3 bg-zinc-800 rounded" />
                         <span>No activity</span>
                     </div>
                     <div className="flex items-center gap-1">
-                        <div className="w-3 h-3 bg-green-900 rounded" />
+                        <div className="w-3 h-3 bg-[#23465a] rounded" />
                         <span>Low</span>
                     </div>
                     <div className="flex items-center gap-1">
-                        <div className="w-3 h-3 bg-green-600 rounded" />
+                        <div className="w-3 h-3 bg-[#48b7a8] rounded" />
                         <span>Medium</span>
                     </div>
                     <div className="flex items-center gap-1">
-                        <div className="w-3 h-3 bg-green-500 rounded" />
+                        <div className="w-3 h-3 bg-chart-2 rounded" />
                         <span>High</span>
                     </div>
                 </div>

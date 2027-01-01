@@ -10,6 +10,8 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Habit, PlannedTask, Priority } from '@/lib/types';
 import { Clock, Globe, Shield } from 'lucide-react';
+import { DAYS } from '@/lib/recurrence';
+import { RepeatPicker } from './repeat-picker';
 
 interface EditTaskDialogProps {
   task: PlannedTask | null;
@@ -25,6 +27,7 @@ export function EditTaskDialog({ task, habits, open, onOpenChange, onSave, mode 
   const [description, setDescription] = useState('');
   const [habitId, setHabitId] = useState<string>('none');
   const [recurring, setRecurring] = useState(false);
+  const [days, setDays] = useState(DAYS);
   const [priority, setPriority] = useState<Priority>('medium');
   const [scheduledStart, setScheduledStart] = useState('');
   const [scheduledEnd, setScheduledEnd] = useState('');
@@ -34,6 +37,7 @@ export function EditTaskDialog({ task, habits, open, onOpenChange, onSave, mode 
   useEffect(() => {
     if (task) {
       setTitle(task.title);
+      setDays(task.repeatDays?.length ? task.repeatDays : DAYS);
       setDescription(task.description ?? '');
       setHabitId(task.habitId ?? 'none');
       // If editing only this date and the original task is recurring,
@@ -54,7 +58,7 @@ export function EditTaskDialog({ task, habits, open, onOpenChange, onSave, mode 
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!task) return;
+    if (!task || !title.trim()) return;
     const parsedBlockList = blockListText
       .split(/[\n,]+/)
       .map((s) => s.trim())
@@ -67,6 +71,7 @@ export function EditTaskDialog({ task, habits, open, onOpenChange, onSave, mode 
       // If editing only this date and the original task was recurring,
       // ensure this instance becomes non-recurring (an exception for that day).
       recurring: mode === 'day-only' && task?.recurring ? false : recurring,
+      repeatDays: recurring ? days : undefined,
       priority,
       scheduledStart: scheduledStart || undefined,
       scheduledEnd: scheduledEnd || undefined,
@@ -110,12 +115,19 @@ export function EditTaskDialog({ task, habits, open, onOpenChange, onSave, mode 
               </Select>
             </div>
             <div className="flex items-center space-x-2">
-              <Checkbox id="recurring" checked={recurring} onCheckedChange={(c) => setRecurring(c as boolean)} />
+              <Checkbox id="recurring" disabled={mode === 'day-only' && !!task?.recurring} checked={recurring} onCheckedChange={(c) => setRecurring(c as boolean)} />
               <div className="grid gap-0.5">
                 <Label htmlFor="recurring" className="cursor-pointer">Recurring Task</Label>
-                <p className="text-xs text-muted-foreground">Automatically add this task to the next day when completed</p>
+                <p className="text-xs text-muted-foreground">
+                  {mode === 'day-only' && task?.recurring
+                    ? 'Only this date will change. The schedule will continue.'
+                    : task?.recurring && !recurring
+                      ? 'Keep this task on the selected date and stop future repeats.'
+                      : 'Repeat on a schedule, even if you miss a day.'}
+                </p>
               </div>
             </div>
+            {recurring && task && <RepeatPicker task={task} date={task.date} days={days} onChange={setDays} />}
             <div className="grid gap-2">
               <Label htmlFor="priority">Priority</Label>
               <Select value={priority} onValueChange={(v) => setPriority(v as Priority)}>

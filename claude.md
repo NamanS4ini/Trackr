@@ -114,7 +114,9 @@ interface PlannedTask {
   completedAt?: string;
   createdAt: string;
   order: number;
-  recurring?: boolean;    // auto-copy to next day
+  recurring?: boolean;    // daily schedule
+  seriesId?: string;      // stable across edits
+  repeatDays?: number[];  // 0 = Sunday, omitted for daily
 }
 
 interface DayNote {
@@ -141,7 +143,7 @@ type ChartFormat = 'daily' | 'weekly' | 'monthly';
 | `habit-tracker-entries` | `HabitEntry[]` |
 | `habit-tracker-day-notes` | `DayNote[]` |
 | `habit-tracker-planned-tasks` | `PlannedTask[]` |
-| `habit-tracker-recurring-task-skips` | `RecurringTaskSkip[]` (identity + date pairs) |
+| `habit-tracker-recurring-task-skips` | `RecurringTaskSkip[]` (date, series identity, optional template or allFuture flag) |
 | `habit-tracker-archived-years` | `number[]` (sorted desc) |
 | `habit-tracker-year-{year}` | `YearData` |
 | `habit-tracker-last-year-check` | year string for auto-archive detection |
@@ -182,14 +184,13 @@ type ChartFormat = 'daily' | 'weekly' | 'monthly';
 
 ## Recurring Tasks
 
-Recurring tasks propagate forward day-by-day:
-1. When loading tasks for a date, the storage layer checks the **previous day** for recurring tasks
-2. Any recurring task from yesterday that doesn't exist today (and isn't in the skip list) gets copied with a new ID, `completed: false`, and incremented order
-3. **Delete day-only**: adds a skip record so it won't re-copy; doesn't affect other days
-4. **Delete all-future**: removes all matching recurring tasks from that date onward
-5. **Edit day-only**: converts the instance to non-recurring (one-off exception)
-6. **Edit all-future**: applies updates to all matching recurring tasks from that date onward
-7. Task identity for skip matching: `habitId::title::description` (lowercased)
+1. Loading a date finds the latest occurrence of each series on or before that date. Only the requested day gets new copies. Completion resets for each new copy.
+2. New schedules have a stable `seriesId`. Older tasks use the existing `habitId::title::description` skip identity.
+3. A single-date edit or deletion saves the original template as a skip so the series continues even if its first occurrence changes.
+4. A series edit updates matching copies and skipped templates from the selected date forward.
+5. Deleting future repeats records a stop date. Turning off recurrence keeps the selected occurrence as a one-time task.
+6. Schedule management uses dated pause intervals and rule templates in the same exception list. The resume date is exclusive. Weekday selection uses local calendar days.
+7. The in-memory undo action checks affected rows before restoring a deletion. Dispatch `trackr-sync` after a restore so the active page refreshes.
 
 ## State Management
 
@@ -230,11 +231,15 @@ function generateId(): string {
 - Dates are stored as `YYYY-MM-DD` strings
 - All date math uses `date-fns` (parseISO, format, addDays, subDays, etc.)
 - Week starts on **Monday** (`weekStartsOn: 1`)
-- Year archive: on Jan 1 (detected via `checkAndArchiveIfNewYear`), previous year data is snapshot into `habit-tracker-year-{year}`, and current entries are cleared
+- At year rollover, `checkAndArchiveIfNewYear` saves separate past-year snapshots and preserves live history for notes and streaks.
+
+### Offline access
+- The production service worker caches the app shell per build. Add new top-level pages to `public/sw.js`. Keep React Server Component requests separate from document requests.
+- The dashboard weekly report compares the same elapsed weekdays across four weeks. Manage holds installation status, storage estimates and backup reminder settings.
 
 ### Import/Export
-- **Export**: `{ habits, entries, exportedAt }` as JSON blob download
-- **Import**: validates `habits` + `entries` fields exist, calls `storage.importData()`, detects years prior to current and auto-archives them, then reloads the page
+- **Export** downloads habits, entries, planned tasks, recurring skips, day notes and an export timestamp as JSON.
+- **Import** archives past years and reloads the page. Older backups without tasks or day notes preserve those records.
 
 ## Routes & Their Components
 
@@ -265,6 +270,7 @@ npm run dev      # Start dev server (localhost:3000)
 npm run build    # Production build
 npm run start    # Start production server
 npm run lint     # ESLint
+npm test         # Storage and habit regression tests
 ```
 
 ## Important Notes for AI Assistants

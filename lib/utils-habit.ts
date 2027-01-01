@@ -1,5 +1,5 @@
 import { format, startOfWeek, endOfWeek, eachDayOfInterval, subDays, parseISO, addDays } from 'date-fns';
-import { Habit, HabitEntry, HabitStats, PRIORITY_VALUES, PlannedTask } from './types';
+import { Vacation, Habit, HabitEntry, HabitStats, PRIORITY_VALUES, PlannedTask } from './types';
 
 export function formatDate(date: Date): string {
   return format(date, 'yyyy-MM-dd');
@@ -25,59 +25,47 @@ export function getLast30Days(): string[] {
   return days;
 }
 
-export function calculateStreak(entries: HabitEntry[]): { current: number; longest: number } {
-  if (entries.length === 0) return { current: 0, longest: 0 };
+export function calculateStreak(entries: HabitEntry[], scheduledDates?: string[]): { current: number; longest: number } {
+  const today = getToday();
+  const completed = new Set(entries.filter(e => e.completed && e.date <= today).map(e => e.date));
+  if (!completed.size) return { current: 0, longest: 0 };
 
-  const sortedEntries = entries
-    .filter((e) => e.completed)
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  // Use calendar days instead of elapsed hours, including across daylight saving.
+  const dates = scheduledDates ?? eachDayOfInterval({
+    start: parseISO([...completed].sort()[0]), end: new Date(),
+  }).map(formatDate);
 
-  if (sortedEntries.length === 0) return { current: 0, longest: 0 };
-
-  let currentStreak = 0;
-  let longestStreak = 0;
-  let tempStreak = 0;
-  let expectedDate = new Date();
-
-  for (const entry of sortedEntries) {
-    const entryDate = parseISO(entry.date);
-    const diffDays = Math.floor(
-      (expectedDate.getTime() - entryDate.getTime()) / (1000 * 60 * 60 * 24)
-    );
-
-    if (diffDays === 0 || diffDays === 1) {
-      tempStreak++;
-      if (currentStreak === 0) currentStreak = tempStreak;
-      longestStreak = Math.max(longestStreak, tempStreak);
-      expectedDate = subDays(entryDate, 1);
-    } else {
-      tempStreak = 1;
-      longestStreak = Math.max(longestStreak, tempStreak);
-      expectedDate = subDays(entryDate, 1);
+  let current = 0;
+  let longest = 0;
+  for (const date of dates) {
+    if (completed.has(date)) {
+      current++;
+      longest = Math.max(longest, current);
+    } else if (date !== today) {
+      // Today's scheduled habit can still be completed.
+      current = 0;
     }
   }
-
-  return { current: currentStreak, longest: longestStreak };
+  return { current, longest };
 }
 
-export function calculateHabitStats(habit: Habit, entries: HabitEntry[]): HabitStats {
-  const habitEntries = entries.filter((e) => e.habitId === habit.id);
-  const completedEntries = habitEntries.filter((e) => e.completed);
-  const streaks = calculateStreak(habitEntries);
-
-  const createdDate = parseISO(habit.createdAt);
-  const daysSinceCreation = Math.floor(
-    (new Date().getTime() - createdDate.getTime()) / (1000 * 60 * 60 * 24)
-  ) + 1;
+export function calculateHabitStats(habit: Habit, entries: HabitEntry[], habits: Habit[] = [habit], vacations: Vacation[] = []): HabitStats {
+  const habitEntries = entries.filter(e => e.habitId === habit.id);
+  const created = parseISO(habit.createdAt.slice(0, 10));
+  const now = new Date();
+  const dates = created <= now ? eachDayOfInterval({ start: created, end: now })
+    .map(formatDate)
+    .filter(date => !onVacation(vacations, date) && isHabitActiveOnDate(habit, date, habits)) : [];
+  const completed = new Set(habitEntries.filter(e => e.completed).map(e => e.date));
+  const streaks = calculateStreak(habitEntries, dates);
+  const scheduledCompletions = dates.filter(date => completed.has(date)).length;
 
   return {
     habitId: habit.id,
     currentStreak: streaks.current,
     longestStreak: streaks.longest,
-    totalCompletions: completedEntries.length,
-    completionRate: daysSinceCreation > 0 
-      ? Math.round((completedEntries.length / daysSinceCreation) * 100) 
-      : 0,
+    totalCompletions: completed.size,
+    completionRate: dates.length ? Math.round(scheduledCompletions / dates.length * 100) : 0,
   };
 }
 
@@ -354,6 +342,43 @@ export function isHabitActiveOnDate(habit: Habit, dateStr: string, allHabits: Ha
  * Returns only the habits that should be visible on a given date
  * (respects day-of-week filter and rotation groups).
  */
-export function getActiveHabitsForDate(habits: Habit[], dateStr: string): Habit[] {
-  return habits.filter(h => isHabitActiveOnDate(h, dateStr, habits));
+export function getActiveHabitsForDate(habits: Habit[], dateStr: string, vacations: Vacation[] = []): Habit[] {
+  if (onVacation(vacations, dateStr)) return [];
+  return habits.filter(h => !h.archived && h.createdAt.slice(0, 10) <= dateStr && isHabitActiveOnDate(h, dateStr, habits));
+}
+
+export function onVacation(vacations: Vacation[], date: string) {
+  return vacations.some(v => v.start <= date && date <= v.end);
+}
+
+export function todayProgress(habits: Habit[], entries: HabitEntry[], date: string, vacations: Vacation[]) {
+  const due = getActiveHabitsForDate(habits, date, vacations);
+  const score = calculateDailyScore(due, entries, date);
+  const max = due.reduce((total, h) => total + PRIORITY_VALUES[h.priority], 0);
+  const done = due.filter(h => entries.some(e => e.date === date && e.completed && e.habitId === h.id)).length;
+  return { due, score, done, percent: max ? Math.round(score / max * 100) : 0 };
+}
+
+export function dailyStreaks(habits: Habit[], entries: HabitEntry[], today: string, vacations: Vacation[]) {
+  const active = habits.filter(h => !h.archived);
+  let perfect = 0, any = 0;
+  if (!active.length || !entries.length) return { perfect, any };
+  const first = active.map(h => h.createdAt.slice(0, 10)).sort()[0];
+  let perfectOpen = true, anyOpen = true;
+  const grouped = new Map<string, HabitEntry[]>();
+  for (const e of entries) {
+    if (!grouped.has(e.date)) grouped.set(e.date, []);
+    grouped.get(e.date)!.push(e);
+  }
+  for (let day = parseISO(today); perfectOpen || anyOpen; day = subDays(day, 1)) {
+    const date = formatDate(day);
+    if (date < first || day.getFullYear() < 1) break;
+    const { due, score, done } = todayProgress(active, grouped.get(date) ?? [], date, vacations);
+    if (!due.length) continue;
+    if (perfectOpen && done === due.length) perfect++;
+    else if (date !== today) perfectOpen = false;
+    if (anyOpen && score > 0) any++;
+    else if (date !== today) anyOpen = false;
+  }
+  return { perfect, any };
 }

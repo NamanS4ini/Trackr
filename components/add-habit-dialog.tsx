@@ -1,5 +1,7 @@
 'use client';
 
+import { HabitOptions, readHabitOptions } from './habit-goal';
+
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -180,6 +182,7 @@ export function AddHabitDialog({ onAdd }: AddHabitDialogProps) {
       description: description.trim(),
       priority,
       color,
+      ...readHabitOptions(e.currentTarget as HTMLFormElement),
       createdAt: getToday(),
       archived: false,
       order: getNextOrder(existingHabits),
@@ -270,15 +273,18 @@ export function AddHabitDialog({ onAdd }: AddHabitDialogProps) {
                 </SelectContent>
               </Select>
             </div>
+            <HabitOptions />
             <div className="grid gap-2">
               <Label>Color</Label>
-              <div className="flex gap-2 flex-wrap">
+              <div className="grid max-w-80 grid-cols-8 gap-1.5">
                 {HABIT_COLORS.map((c) => (
                   <button
                     key={c}
                     type="button"
                     onClick={() => setColor(c)}
-                    className="w-8 h-8 rounded border-2 transition-all"
+                    aria-label={`Choose color ${c}`}
+                    aria-pressed={c === color}
+                    className="aspect-square w-full rounded-full border-2 transition-transform"
                     style={{
                       backgroundColor: c,
                       borderColor: c === color ? '#ffffff' : 'transparent',
@@ -292,7 +298,7 @@ export function AddHabitDialog({ onAdd }: AddHabitDialogProps) {
             {/* Active Days Picker */}
             <div className="grid gap-2">
               <Label>Active Days</Label>
-              <div className="flex gap-1.5 flex-wrap">
+              <div className="grid grid-cols-7 gap-1 sm:gap-2">
                 {DAY_LABELS.map((label, index) => {
                   const isActive = activeDays.includes(index);
                   return (
@@ -300,10 +306,11 @@ export function AddHabitDialog({ onAdd }: AddHabitDialogProps) {
                       key={index}
                       type="button"
                       onClick={() => toggleDay(index)}
-                      className={`w-10 h-8 rounded text-xs font-medium transition-all border ${
+                      aria-pressed={isActive}
+                      className={`h-9 rounded-md text-xs font-medium transition-colors ${
                         isActive
-                          ? 'bg-blue-600 border-blue-500 text-white'
-                          : 'bg-zinc-900 border-zinc-700 text-zinc-400 hover:border-zinc-500'
+                          ? 'bg-primary/20 text-blue-200 hover:bg-primary/30'
+                          : 'bg-secondary/60 text-muted-foreground hover:bg-secondary'
                       }`}
                     >
                       {label}
@@ -362,7 +369,7 @@ export function AddHabitDialog({ onAdd }: AddHabitDialogProps) {
             <div className="grid gap-2">
               <div className="flex items-center gap-2">
                 <Clock className="h-4 w-4 text-muted-foreground" />
-                <Label>Scheduled Time <span className="text-muted-foreground font-normal">(optional, for habits without tasks)</span></Label>
+                <Label>Scheduled time (optional)</Label>
               </div>
               <div className="flex items-center gap-2">
                 <div className="flex-1 grid gap-1">

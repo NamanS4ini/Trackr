@@ -24,6 +24,8 @@ import {
 } from '@/components/ui/select';
 import { Habit, Priority, PlannedTask } from '@/lib/types';
 import { generateId } from '@/lib/utils-habit';
+import { DAYS } from '@/lib/recurrence';
+import { RepeatPicker } from './repeat-picker';
 import { Plus, Clock, Globe, Shield } from 'lucide-react';
 
 interface AddTaskDialogProps {
@@ -40,6 +42,7 @@ export function AddTaskDialog({ date, habits, existingTasks, onAddTask, children
   const [description, setDescription] = useState('');
   const [habitId, setHabitId] = useState<string>('none');
   const [recurring, setRecurring] = useState(false);
+  const [days, setDays] = useState(DAYS);
   const [priority, setPriority] = useState<Priority>('medium');
   const [scheduledStart, setScheduledStart] = useState('');
   const [scheduledEnd, setScheduledEnd] = useState('');
@@ -66,6 +69,7 @@ export function AddTaskDialog({ date, habits, existingTasks, onAddTask, children
       createdAt: new Date().toISOString(),
       order: maxOrder + 1,
       recurring,
+      repeatDays: recurring ? days : undefined,
       scheduledStart: scheduledStart || undefined,
       scheduledEnd: scheduledEnd || undefined,
       url: url.trim() || undefined,
@@ -85,6 +89,7 @@ export function AddTaskDialog({ date, habits, existingTasks, onAddTask, children
     setHabitId('none');
     setPriority('medium');
     setRecurring(false);
+    setDays(DAYS);
     setScheduledStart('');
     setScheduledEnd('');
     setUrl('');
@@ -172,11 +177,12 @@ export function AddTaskDialog({ date, habits, existingTasks, onAddTask, children
                   Recurring Task
                 </Label>
                 <p className="text-xs text-muted-foreground">
-                  Automatically add this task to the next day when completed
+                  Repeat on a schedule, even if you miss a day.
                 </p>
               </div>
             </div>
 
+            {recurring && <RepeatPicker date={date} days={days} onChange={setDays} />}
             <div className="grid gap-2">
               <Label htmlFor="priority">Priority</Label>
               <Select value={priority} onValueChange={(value) => setPriority(value as Priority)}>

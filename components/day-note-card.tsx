@@ -6,6 +6,7 @@ import { Textarea } from './ui/textarea';
 import { Button } from './ui/button';
 import { FileText, Save, X } from 'lucide-react';
 import { storage } from '@/lib/storage';
+import { withUndo } from './undo';
 import { format } from 'date-fns';
 
 interface DayNoteCardProps {
@@ -37,7 +38,10 @@ export function DayNoteCard({ date }: DayNoteCardProps) {
     if (note.trim()) {
       storage.saveDayNote(dateStr, note.trim());
     } else {
-      storage.deleteDayNote(dateStr);
+      if (storage.getDayNote(dateStr)) {
+        withUndo('Daily note deleted', () => storage.deleteDayNote(dateStr),
+          () => setNote(storage.getDayNote(dateStr)?.note ?? ''));
+      }
     }
     setIsEditing(false);
   };

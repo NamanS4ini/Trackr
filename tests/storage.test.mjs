@@ -1,0 +1,392 @@
+import { beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { storage } from '../.next/tests/storage.js';
+import { insights } from '../.next/tests/insights.js';
+import { occurrencePreview } from '../.next/tests/recurrence.js';
+import { todayProgress, dailyStreaks, getToday, calculateStreak, calculateHabitStats, formatDate } from '../.next/tests/utils-habit.js';
+import { subDays } from 'date-fns';
+import { WEEKDAYS, WEEKENDS } from '../.next/tests/recurrence.js';
+import { captureDeletion } from '../.next/tests/undo.js';
+import { weeklyReport } from '../.next/tests/weekly-report.js';
+import { backupStatus, WARNING_BYTES } from '../.next/tests/backup.js';
+
+beforeEach(() => {
+  const data = new Map();
+  globalThis.window = {};
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: key => data.get(key) ?? null,
+      setItem: (key, value) => data.set(key, value),
+      get length() { return data.size; },
+      key: index => [...data.keys()][index],
+    },
+  });
+});
+
+const task = {
+  id: 'first', date: '2024-02-28', title: 'Read', priority: 'high',
+  recurring: true, completed: false, order: 0, createdAt: '2024-02-28T09:00:00Z',
+};
+const on = storage.getPlannedTasksForDate;
+const titles = date => on(date).map(t => t.title);
+
+test('legacy daily tasks resume across a long gap without filling missed days', () => {
+  storage.savePlannedTasks([
+    { ...task, completed: true, completedAt: task.createdAt, scheduledStart: '09:00' },
+    { ...task, id: 'once', recurring: false },
+    { ...task, id: 'later', date: '2028-01-01', title: 'Future' },
+    { ...task, id: 'other', date: '2025-03-09', title: 'Walk', habitId: 'h' },
+  ]);
+  assert.deepEqual(on('2024-02-27'), []);
+  const date = '2027-01-01';
+  const tasks = on(date);
+  assert.deepEqual(tasks.map(t => t.title), ['Read', 'Walk']);
+  assert.equal(tasks[0].scheduledStart, '09:00');
+  assert.equal(tasks[0].completed, false);
+  assert.equal(tasks[0].completedAt, undefined);
+  assert.notEqual(tasks[0].id, task.id);
+  assert.deepEqual(on(date), tasks);
+  assert.equal(storage.getPlannedTasks().length, 6);
+  storage.toggleTaskCompletion(tasks[0].id);
+  assert.equal(on(date)[0].completed, true);
+  assert.deepEqual(titles('2024-02-29'), ['Read']);
+});
+
+test('a legacy skipped day does not end a series', () => {
+  storage.savePlannedTasks([task]);
+  storage.saveRecurringTaskSkips([{ date: '2024-02-29', identity: 'standalone::read::' }]);
+  assert.deepEqual(titles('2024-02-29'), []);
+  assert.deepEqual(titles('2024-03-01'), ['Read']);
+});
+
+test('one-day edits and deletions keep future repeats even on the first occurrence', () => {
+  storage.addPlannedTask(task);
+  storage.updatePlannedTask(task.id, { title: 'Rest' }, 'day-only');
+  assert.deepEqual(titles(task.date), ['Rest']);
+  const [next] = on('2024-02-29');
+  assert.equal(next.title, 'Read');
+  storage.deletePlannedTask(next.id, 'day-only');
+  assert.deepEqual(titles(next.date), []);
+  assert.deepEqual(titles('2024-03-01'), ['Read']);
+  assert.deepEqual(titles(task.date), ['Rest']);
+});
+
+test('all-future deletion is permanent and permits a new series with the same title', () => {
+  storage.savePlannedTasks([task]);
+  const [next] = on('2024-02-29');
+  on('2024-03-01');
+  storage.deletePlannedTask(next.id, 'all-future');
+  assert.deepEqual(titles(next.date), []);
+  assert.deepEqual(titles('2024-03-01'), []);
+  assert.deepEqual(titles(task.date), ['Read']);
+  storage.addPlannedTask({ ...task, id: 'again', date: '2024-03-01' });
+  assert.deepEqual(titles('2024-04-01'), ['Read']);
+});
+
+test('an all-future rename respects skipped dates and earlier history', () => {
+  storage.savePlannedTasks([task]);
+  const [next] = on('2024-02-29');
+  storage.deletePlannedTask(on('2024-03-01')[0].id);
+  storage.updatePlannedTask(next.id, { title: 'Write', habitId: 'h' }, 'all-future');
+  assert.deepEqual(titles('2024-03-01'), []);
+  assert.deepEqual(titles(task.date), ['Read']);
+  assert.deepEqual(titles(next.date), ['Write']);
+  assert.deepEqual(titles('2024-03-05'), ['Write']);
+});
+
+test('distinct new schedules with identical titles can be stopped separately', () => {
+  storage.addPlannedTask(task);
+  storage.addPlannedTask({ ...task, id: 'second', scheduledStart: '15:00', order: 1 });
+  const next = on('2024-02-29');
+  assert.equal(next.length, 2);
+  on('2024-03-01');
+  storage.updatePlannedTask(next[0].id, { recurring: false }, 'all-future');
+  assert.equal(on(next[0].date).length, 2);
+  assert.deepEqual(on('2024-03-01').map(t => t.scheduledStart), ['15:00']);
+});
+
+test('year rollover archives each past year separately and keeps live history', () => {
+  const year = new Date().getFullYear();
+  const entries = [year - 2, year - 1, year].map(y => ({
+    habitId: 'h', date: y + '-01-01', completed: true,
+  }));
+  storage.saveEntries(entries);
+  assert.equal(storage.checkAndArchiveIfNewYear(), true);
+  assert.deepEqual(storage.getArchivedYears(), [year - 1, year - 2]);
+  assert.deepEqual(storage.getYearData(year - 1).entries, [entries[1]]);
+  assert.equal(storage.getYearData(year), null);
+  assert.deepEqual(storage.getEntries(), entries);
+  assert.equal(storage.checkAndArchiveIfNewYear(), false);
+});
+
+test('backup restores tasks, exceptions and notes, and older imports leave them alone', () => {
+  storage.addPlannedTask(task);
+  storage.deletePlannedTask(on('2024-02-29')[0].id);
+  storage.saveDayNote(task.date, 'A note');
+  storage.updateEntryNote('h', task.date, 'Before completion');
+  const backup = JSON.parse(JSON.stringify(storage.exportData()));
+  storage.savePlannedTasks([]);
+  storage.saveRecurringTaskSkips([]);
+  storage.saveDayNotes([]);
+  storage.importData(backup);
+  assert.equal(storage.getEntries()[0].note, 'Before completion');
+  assert.equal(storage.getEntries()[0].completed, false);
+  storage.importData({ habits: [], entries: [] });
+  assert.equal(storage.getDayNote(task.date).note, 'A note');
+  assert.deepEqual(titles('2024-02-29'), []);
+  assert.deepEqual(titles('2024-03-01'), ['Read']);
+});
+
+test('adding a task or moving it between habits updates weighted progress', () => {
+  storage.addPlannedTask({ ...task, habitId: 'h' });
+  storage.toggleTaskCompletion(task.id);
+  storage.addPlannedTask({ ...task, habitId: 'h', id: 'extra', priority: 'low' });
+  assert.equal(storage.getEntries()[0].completionPercentage, 75);
+  storage.updatePlannedTask('extra', { habitId: 'other' }, 'all-future');
+  assert.equal(storage.getEntries()[0].completed, true);
+  assert.equal(storage.getEntries()[1].completed, false);
+});
+
+test('current and best streaks count full runs, break on missed days and ignore duplicates', () => {
+  const done = daysAgo => ({ date: formatDate(subDays(new Date(), daysAgo)), completed: true });
+  assert.deepEqual(calculateStreak([done(2), done(0), done(1), done(1)]), { current: 3, longest: 3 });
+  assert.deepEqual(calculateStreak([done(0), done(2), done(3)]), { current: 1, longest: 2 });
+  assert.deepEqual(calculateStreak([done(2), done(3)]), { current: 0, longest: 2 });
+  assert.deepEqual(calculateStreak([done(1), done(2)]), { current: 2, longest: 2 });
+});
+
+test('weekly habit streaks and rates ignore days off', () => {
+  const entries = [0, 7, 14].map(daysAgo => ({
+    habitId: 'h', date: formatDate(subDays(new Date(), daysAgo)), completed: true,
+  }));
+  const stats = calculateHabitStats({ id: 'h', createdAt: entries[2].date, activeDays: [new Date().getDay()] }, entries);
+  assert.equal(stats.currentStreak, 3);
+  assert.equal(stats.completionRate, 100);
+});
+
+test('future edits update already-saved habit progress without changing the completion time', () => {
+  storage.addPlannedTask({ ...task, habitId: 'h' });
+  const [future] = on('2024-03-10');
+  storage.toggleTaskCompletion(future.id);
+  const entry = () => storage.getEntriesForDate(future.date).find(e => e.habitId === 'h');
+  const completedAt = entry().completedAt;
+  storage.updatePlannedTask(task.id, { title: 'New book' }, 'all-future');
+  assert.equal(entry().completedAt, completedAt);
+  storage.updatePlannedTask(task.id, { habitId: 'other' }, 'all-future');
+  assert.equal(entry().completed, false);
+  assert.deepEqual(entry().tasks, []);
+  assert.deepEqual(storage.getPlannedTasksForHabit('other', future.date).map(t => t.id), [future.id]);
+  storage.deletePlannedTask(task.id, 'all-future');
+  assert.deepEqual(titles(future.date), []);
+  assert.ok(storage.getEntriesForDate(future.date).every(e => !e.completed));
+});
+
+test('deleting the first day keeps the original schedule across a long gap', () => {
+  storage.addPlannedTask(task);
+  storage.deletePlannedTask(task.id);
+  assert.deepEqual(titles(task.date), []);
+  assert.deepEqual(titles('2030-03-01'), ['Read']);
+  assert.deepEqual(titles('2024-04-01'), ['Read']);
+  assert.equal(storage.getPlannedTasks().length, 2);
+});
+
+test('weekends start on Saturday and custom repeat days survive missed weeks', () => {
+  storage.addPlannedTask({ ...task, repeatDays: WEEKENDS });
+  assert.deepEqual(titles(task.date), []);
+  assert.deepEqual(titles('2024-03-01'), []);
+  assert.deepEqual(titles('2024-03-02'), ['Read']);
+  assert.deepEqual(titles('2024-03-03'), ['Read']);
+  assert.deepEqual(titles('2024-03-04'), []);
+  storage.addPlannedTask({ ...task, id: 'custom', title: 'Swim', repeatDays: [1, 3] });
+  assert.deepEqual(titles('2024-04-01'), ['Swim']);
+  assert.deepEqual(titles('2024-04-02'), []);
+  assert.deepEqual(titles('2024-04-03'), ['Swim']);
+});
+
+test('changing repeat days removes already planned off-days and preserves earlier history', () => {
+  storage.addPlannedTask(task);
+  const [saturday] = on('2024-03-02');
+  on('2024-03-03');
+  on('2024-03-04');
+  storage.updatePlannedTask(saturday.id, { repeatDays: WEEKDAYS, title: 'Work' }, 'all-future');
+  assert.deepEqual(titles('2024-03-01'), ['Read']);
+  assert.deepEqual(titles('2024-03-02'), []);
+  assert.deepEqual(titles('2024-03-03'), []);
+  assert.deepEqual(titles('2024-03-04'), ['Work']);
+  assert.deepEqual(titles('2024-05-11'), []);
+});
+
+test('pause covers preloaded dates and resume preserves the gap, edits and completed history', () => {
+  storage.addPlannedTask(task);
+  storage.toggleTaskCompletion(task.id);
+  const [later] = on('2024-03-15');
+  storage.updatePlannedTask(later.id, { title: 'Edited' }, 'all-future');
+  on('2024-03-01');
+  storage.changeSchedule(task.id, 'pause', task.date);
+  assert.equal(on(task.date)[0].completed, true);
+  assert.equal(storage.getSchedules('2024-03-05')[0].paused, true);
+  assert.deepEqual(titles('2024-03-15'), []);
+  assert.deepEqual(titles('2024-03-01'), []);
+  storage.changeSchedule(task.id, 'resume', '2024-03-10');
+  assert.deepEqual(titles('2024-03-09'), []);
+  assert.deepEqual(titles('2024-03-10'), ['Read']);
+  assert.deepEqual(titles('2024-03-20'), ['Edited']);
+  storage.changeSchedule(task.id, 'end', '2024-03-11');
+  assert.equal(storage.getSchedules('2024-03-11').length, 0);
+  assert.deepEqual(titles('2024-03-25'), []);
+  assert.deepEqual(titles('2024-03-10'), ['Read']);
+});
+
+test('pausing the first task and resuming the same day survives backup and reload', () => {
+  storage.addPlannedTask(task);
+  storage.changeSchedule(task.id, 'pause', task.date);
+  assert.deepEqual(titles(task.date), []);
+  const backup = storage.exportData();
+  storage.saveRecurringTaskSkips([]);
+  storage.importData(backup);
+  assert.equal(storage.getSchedules(task.date)[0].paused, true);
+  storage.changeSchedule(task.id, 'resume', task.date);
+  assert.deepEqual(titles(task.date), ['Read']);
+  assert.deepEqual(titles('2024-03-03'), ['Read']);
+});
+
+test('resuming a pending task restores its share of weighted habit progress', () => {
+  storage.addPlannedTask({ ...task, habitId: 'h' });
+  storage.addPlannedTask({ ...task, habitId: 'h', id: 'extra', recurring: false, priority: 'low' });
+  storage.toggleTaskCompletion('extra');
+  storage.changeSchedule(task.id, 'pause', task.date);
+  assert.equal(storage.getEntries()[0].completed, true);
+  storage.changeSchedule(task.id, 'resume', task.date);
+  const entry = storage.getEntries()[0];
+  assert.equal(entry.completed, false);
+  assert.equal(entry.completionPercentage, 25);
+  assert.deepEqual(entry.tasks, on(task.date).map(t => t.id));
+});
+
+test('undo restores a series, linked progress and skipped dates alongside new tasks', () => {
+  storage.addPlannedTask({ ...task, habitId: 'h' });
+  storage.toggleTaskCompletion(task.id);
+  storage.deletePlannedTask(on('2024-03-01')[0].id);
+  const undo = captureDeletion(() => storage.deletePlannedTask(task.id, 'all-future'));
+  storage.addPlannedTask({ ...task, id: 'unrelated', title: 'Call', recurring: false });
+  assert.equal(undo(), true);
+  assert.deepEqual(titles(task.date), ['Read', 'Call']);
+  assert.equal(storage.getEntries()[0].completed, true);
+  assert.deepEqual(titles('2024-03-01'), []);
+  assert.deepEqual(titles('2024-03-04'), ['Read']);
+});
+
+test('undo keeps a newer note if the deleted record was replaced', () => {
+  storage.saveDayNote(task.date, 'Original');
+  const undo = captureDeletion(() => storage.deleteDayNote(task.date));
+  storage.saveDayNote(task.date, 'Replacement');
+  assert.equal(undo(), false);
+  assert.equal(storage.getDayNote(task.date).note, 'Replacement');
+});
+
+test('backup reminders use calendar days, honor snooze and warn independently of reminders', () => {
+  assert.equal(backupStatus('2024-03-06').due, false);
+  storage.addPlannedTask(task);
+  assert.equal(backupStatus('2024-03-05').due, false);
+  assert.equal(backupStatus('2024-03-06').due, true);
+  localStorage.setItem('trackr-backup-snooze', '2024-03-06');
+  assert.equal(backupStatus('2024-03-06').due, false);
+  assert.equal(backupStatus('2024-03-07').due, true);
+  localStorage.setItem('trackr-last-export', '2024-03-07');
+  assert.equal(backupStatus('2024-03-08').due, false);
+  localStorage.setItem('trackr-backup-interval', '0');
+  localStorage.setItem('habit-tracker-year-2023', 'a'.repeat(WARNING_BYTES / 2));
+  assert.equal(backupStatus('2025-03-08').high, true);
+  assert.equal(backupStatus('2025-03-08').due, false);
+});
+
+test('midweek reports compare elapsed weekdays and exclude days off and future completions', () => {
+  const habit = { id: 'h', name: 'Read', createdAt: '2024-02-01', priority: 'high', activeDays: [1, 3, 5] };
+  const entries = ['2024-02-26', '2024-03-01', '2024-03-04', '2024-03-06', '2024-03-08']
+    .map(date => ({ date, completed: true, habitId: 'h' }));
+  const report = weeklyReport([habit], entries, '2024-03-06', 0);
+  assert.equal(report.completed, 2);
+  assert.equal(report.total, 2);
+  assert.equal(report.points, 6);
+  assert.equal(report.pointChange, 3);
+  assert.equal(report.rows[0].change, 50);
+  assert.equal(weeklyReport([habit], entries, '2024-03-06', 1).total, 3);
+});
+
+const reading = { id: 'book', name: 'Read', createdAt: '2024-02-01', priority: 'medium' };
+
+test('preview respects weekdays, exceptions, pauses and a permanent stop', () => {
+  assert.deepEqual(occurrencePreview('2024-03-01', WEEKDAYS, [
+    { date: '2024-03-04' }, { date: '2024-03-05', kind: 'pause', until: '2024-03-08' },
+    { date: '2024-03-11', allFuture: true },
+  ]), ['2024-03-01', '2024-03-08']);
+});
+
+test('reviewing a missed repeat is read only and recovery moves just one occurrence', () => {
+  storage.addPlannedTask(task);
+  assert.equal(storage.previewDay('2024-03-02').length, 1);
+  assert.equal(storage.getPlannedTasks().length, 1);
+  const missed = on('2024-03-02')[0];
+  const undo = captureDeletion(() => storage.moveTask(missed.id, getToday()));
+  assert.equal(on(missed.date).length, 0);
+  assert.equal(on(getToday()).filter(t => t.id === missed.id && !t.recurring).length, 1);
+  assert.equal(on('2024-03-03')[0].seriesId, task.id);
+  assert.equal(undo(), true);
+  assert.equal(on(missed.date)[0].recurring, true);
+});
+
+test('manual order leaves other dates alone', () => {
+  storage.savePlannedTasks([task, { ...task, id: 'b', order: 1 }, { ...task, id: 'other', date: '2024-02-29', order: 9 }]);
+  storage.reorderPlannedTasks(['b', task.id]);
+  assert.deepEqual(on(task.date).map(t => t.id), ['b', task.id]);
+  assert.equal(storage.getPlannedTasks().find(t => t.id === 'other').order, 9);
+});
+
+test('goal progress controls partial scores independently of linked tasks and survives backup', () => {
+  const today = getToday();
+  storage.addHabit({ ...reading, icon: '📚', goal: { target: 20, unit: 'pages' } });
+  storage.setAmount('book', today, 5);
+  storage.addPlannedTask({ ...task, date: today, habitId: 'book' });
+  storage.toggleTaskCompletion(task.id);
+  const progress = () => todayProgress(storage.getHabits(), storage.getEntries(), today, []);
+  assert.equal(progress().score, 0.5);
+  assert.equal(progress().percent, 25);
+  storage.setAmount('book', today, 24);
+  assert.equal(progress().score, 2);
+  assert.equal(progress().done, 1);
+  const backup = storage.exportData();
+  storage.toggleEntry('book', today);
+  assert.equal(progress().percent, 0);
+  storage.importData(backup);
+  assert.equal(storage.getEntries()[0].amount, 24);
+  assert.equal(storage.getHabits()[0].icon, '📚');
+});
+
+test('vacation is inclusive, pauses even preloaded repeats, preserves one-offs and both streaks', () => {
+  const vacations = [{ start: '2024-03-02', end: '2024-03-04' }];
+  const entries = ['2024-03-01','2024-03-05'].map(date => ({ date, habitId: 'book', completed: true }));
+  storage.addPlannedTask(task);
+  on('2024-03-02');
+  storage.addPlannedTask({ ...task, recurring: false, id: 'single', date: '2024-03-04' });
+  storage.saveVacations(vacations);
+  assert.equal(on('2024-03-02').length, 0);
+  assert.equal(on('2024-03-04').length, 1);
+  assert.equal(on('2024-03-05').length, 1);
+  assert.deepEqual(dailyStreaks([reading], entries, '2024-03-05', vacations), { perfect: 2, any: 2 });
+  assert.equal(weeklyReport([reading], entries, '2024-03-05', 0, vacations).total, 1);
+  const backup = storage.exportData();
+  storage.saveVacations([]);
+  storage.importData(backup);
+  assert.deepEqual(storage.getVacations(), vacations);
+});
+
+test('insights ignore today and days off, and compare four closed weeks', () => {
+  const result = insights([{ ...reading, activeDays: [1, 2] }], [
+    { habitId: 'book', date: '2024-03-04', completed: true },
+    { habitId: 'book', date: '2024-03-05', completed: true },
+  ], '2024-03-05');
+  assert.equal(result.best.day, 'Mon');
+  assert.equal(result.topMiss[1], 7);
+  assert.deepEqual(result.rates, [0, 0, 0, 50]);
+});
