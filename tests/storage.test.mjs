@@ -2,7 +2,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { storage } from '../.next/tests/storage.js';
 import { insights } from '../.next/tests/insights.js';
-import { occurrencePreview } from '../.next/tests/recurrence.js';
+import { occurrencePreview, seriesKey } from '../.next/tests/recurrence.js';
 import { todayProgress, dailyStreaks, getToday, calculateStreak, calculateHabitStats, formatDate } from '../.next/tests/utils-habit.js';
 import { subDays } from 'date-fns';
 import { WEEKDAYS, WEEKENDS } from '../.next/tests/recurrence.js';
@@ -389,4 +389,49 @@ test('insights ignore today and days off, and compare four closed weeks', () => 
   assert.equal(result.best.day, 'Mon');
   assert.equal(result.topMiss[1], 7);
   assert.deepEqual(result.rates, [0, 0, 0, 50]);
+});
+
+test('a missing recurring title cannot break daily loading, search data or schedule sorting', () => {
+  const raw = JSON.stringify([
+    { ...task, title: undefined },
+    { ...task, id: 'second', title: null, description: 17 },
+    { ...task, id: 'named', title: undefined, name: 'Stretch' },
+    { ...task, id: 'valid', title: 'Walk' },
+  ]);
+  localStorage.setItem('habit-tracker-planned-tasks', raw);
+  const date = '2027-01-01';
+  const preview = storage.previewDay(date);
+  assert.deepEqual(preview.map(t => t.title), ['Untitled task', 'Untitled task', 'Stretch', 'Walk']);
+  assert.equal(new Set(preview.map(seriesKey)).size, 4);
+  assert.equal(localStorage.getItem('habit-tracker-planned-tasks'), raw);
+  assert.equal(storage.getSchedules(date).length, 4);
+  const current = on(date);
+  assert.equal(current.length, 4);
+  assert.deepEqual(on(date), current);
+  storage.updatePlannedTask(current[0].id, { title: 'Meditate' }, 'all-future');
+  assert.deepEqual(titles('2027-01-02'), ['Meditate', 'Untitled task', 'Stretch', 'Walk']);
+});
+
+test('an incomplete repeat template retains its skip identity and stays paused or ended', () => {
+  const record = { date: task.date, identity: 'old-schedule', template: { ...task, title: undefined } };
+  localStorage.setItem('habit-tracker-recurring-task-skips', JSON.stringify([record]));
+  assert.deepEqual(titles(task.date), []);
+  assert.equal(storage.getSchedules(task.date)[0].id, record.identity);
+  assert.deepEqual(titles('2024-03-01'), ['Untitled task']);
+  storage.changeSchedule(record.identity, 'end', '2024-03-02');
+  assert.deepEqual(titles('2027-01-01'), []);
+});
+
+test('malformed titles are recoverable on import without changing valid legacy keys', () => {
+  assert.equal(seriesKey({ ...task, title: ' READ ', description: '  A Book ' }), 'standalone::read::a book');
+  assert.equal(seriesKey({ ...task, title: undefined, seriesId: 'saved' }), 'saved');
+  assert.notEqual(seriesKey({ ...task, title: undefined }), seriesKey({ ...task, title: 'Untitled task' }));
+  storage.importData({ habits: [], entries: [], plannedTasks: [
+    { ...task, title: { invalid: true }, seriesId: 'saved' },
+    { ...task, id: 'once', recurring: false, title: '  ' },
+  ] });
+  assert.deepEqual(titles(task.date), ['Untitled task', 'Untitled task']);
+  assert.equal(on('2027-01-01')[0].seriesId, 'saved');
+  storage.importData(JSON.parse(JSON.stringify(storage.exportData())));
+  assert.equal(on('2027-01-01').length, 1);
 });

@@ -9,7 +9,7 @@ import {
 } from "./types";
 import { isMatch } from "date-fns";
 import { generateId, getToday, onVacation } from "./utils-habit";
-import { blocksDate, firstOccurrence, listSchedules, RecurringTaskSkip, scheduledOn, seriesKey } from "./recurrence";
+import { blocksDate, firstOccurrence, listSchedules, normalizeTask, RecurringTaskSkip, scheduledOn, seriesKey } from "./recurrence";
 
 const VACATIONS_KEY = "habit-tracker-vacations";
 const HABITS_KEY = "habit-tracker-habits";
@@ -372,7 +372,7 @@ export const storage = {
         data.habits.some(h => typeof h.id !== "string" || typeof h.createdAt !== "string") ||
         data.entries.some(e => typeof e.date !== "string" || typeof e.habitId !== "string") ||
         (data.plannedTasks !== undefined && (!Array.isArray(data.plannedTasks) ||
-          data.plannedTasks.some(t => typeof t.title !== "string" || typeof t.date !== "string" || typeof t.id !== "string"))) ||
+          data.plannedTasks.some(t => typeof t?.date !== "string" || typeof t.id !== "string"))) ||
         (data.recurringTaskSkips !== undefined && (!Array.isArray(data.recurringTaskSkips) ||
           data.recurringTaskSkips.some(s => typeof s.identity !== "string" || typeof s.date !== "string"))) ||
         (data.dayNotes !== undefined && (!Array.isArray(data.dayNotes) ||
@@ -387,7 +387,7 @@ export const storage = {
     storage.saveEntries(data.entries);
     // Older exports only included habits and entries.
     if (data.plannedTasks) {
-      storage.savePlannedTasks(data.plannedTasks);
+      storage.savePlannedTasks(data.plannedTasks.map(task => normalizeTask(task)));
       storage.saveRecurringTaskSkips(data.recurringTaskSkips ?? []);
     }
     if (data.dayNotes) storage.saveDayNotes(data.dayNotes);
@@ -470,7 +470,8 @@ export const storage = {
   getPlannedTasks: (): PlannedTask[] => {
     if (typeof window === "undefined") return [];
     const data = localStorage.getItem(PLANNED_TASKS_KEY);
-    return data ? JSON.parse(data) : [];
+    const tasks: PlannedTask[] = data ? JSON.parse(data) : [];
+    return tasks.map(task => normalizeTask(task));
   },
 
   savePlannedTasks: (tasks: PlannedTask[]): void => {
@@ -481,7 +482,10 @@ export const storage = {
   getRecurringTaskSkips: (): RecurringTaskSkip[] => {
     if (typeof window === "undefined") return [];
     const data = localStorage.getItem(RECURRING_TASK_SKIPS_KEY);
-    return data ? JSON.parse(data) : [];
+    const records: RecurringTaskSkip[] = data ? JSON.parse(data) : [];
+    return records.map(record => record.template
+      ? { ...record, template: normalizeTask(record.template, record.identity) }
+      : record);
   },
 
   saveRecurringTaskSkips: (skips: RecurringTaskSkip[]): void => {

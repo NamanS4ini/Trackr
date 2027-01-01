@@ -1,5 +1,5 @@
 import { addDays, format, parseISO } from 'date-fns';
-import type { PlannedTask } from './types';
+import { PRIORITY_VALUES, type PlannedTask } from './types';
 
 export const WEEKDAYS = [1, 2, 3, 4, 5];
 export const WEEKENDS = [6, 0];
@@ -35,10 +35,34 @@ export interface RecurringTaskSkip {
   until?: string; // Exclusive end of a pause
 }
 
+function savedTitle(task: PlannedTask & { name?: unknown }) {
+  if (typeof task.title === 'string' && task.title.trim()) return task.title;
+  return typeof task.name === 'string' ? task.name.trim() : '';
+}
+
 export function seriesKey(task: PlannedTask): string {
+  if (task.seriesId) return task.seriesId;
+  const title = savedTitle(task);
+  // A display placeholder is not a shared identity for unrelated repeats.
+  if (!title) return 'untitled:' + task.id;
   // Preserve matching with older tasks and their existing skips.
-  return task.seriesId ?? [task.habitId ?? 'standalone', task.title.trim().toLowerCase(),
-    (task.description ?? '').trim().toLowerCase()].join('::');
+  const description = typeof task.description === 'string' ? task.description : '';
+  return [task.habitId ?? 'standalone', title.trim().toLowerCase(), description.trim().toLowerCase()].join('::');
+}
+
+// Browser storage predates the current task schema. Repair in memory on read,
+// keeping metadata and IDs intact so users can rename the task normally.
+export function normalizeTask(task: PlannedTask, templateIdentity?: string): PlannedTask {
+  const title = savedTitle(task);
+  const description = typeof task.description === 'string' ? task.description : undefined;
+  const priority = Object.prototype.hasOwnProperty.call(PRIORITY_VALUES, task.priority) ? task.priority : 'medium';
+  if (title && title === task.title && description === task.description && priority === task.priority) return task;
+  const normalized = { ...task, title: title || 'Untitled task', priority };
+  if (description === undefined) delete normalized.description;
+  if (task.recurring && !task.seriesId && (!title || templateIdentity)) {
+    normalized.seriesId = templateIdentity || seriesKey(task);
+  }
+  return normalized;
 }
 
 export function blocksDate(record: RecurringTaskSkip, date: string) {
@@ -57,8 +81,9 @@ export interface Schedule {
 
 export function listSchedules(tasks: PlannedTask[], records: RecurringTaskSkip[], date: string) {
   const schedules = new Map<string, Schedule>();
-  function visit(task: PlannedTask) {
-    if (!task.recurring) return;
+  function visit(raw: PlannedTask, templateIdentity?: string) {
+    if (!raw.recurring) return;
+    const task = normalizeTask(raw, templateIdentity);
     const id = seriesKey(task);
     const row = schedules.get(id);
     if (!row) {
@@ -71,8 +96,8 @@ export function listSchedules(tasks: PlannedTask[], records: RecurringTaskSkip[]
       row.task = task;
     }
   }
-  tasks.forEach(visit);
-  for (const record of records) if (record.template) visit(record.template);
+  for (const task of tasks) visit(task);
+  for (const record of records) if (record.template) visit(record.template, record.identity);
   for (const record of records) {
     const row = schedules.get(record.identity);
     if (!row) continue;
