@@ -9,7 +9,7 @@ import {
 } from "./types";
 import { isMatch } from "date-fns";
 import { generateId, getToday, onVacation } from "./utils-habit";
-import { blocksDate, firstOccurrence, listSchedules, normalizeTask, RecurringTaskSkip, scheduledOn, seriesKey } from "./recurrence";
+import { blocksDate, firstOccurrence, isTaskDate, listSchedules, normalizeTask, RecurringTaskSkip, scheduledOn, seriesKey } from "./recurrence";
 
 const VACATIONS_KEY = "habit-tracker-vacations";
 const HABITS_KEY = "habit-tracker-habits";
@@ -52,7 +52,7 @@ function tasksForDate(
   // ISO calendar dates sort chronologically. Only materialize the requested
   // day, even when the user jumps across years or browses out of order.
   function consider(task: PlannedTask) {
-    if (!task.recurring || task.date > date) return;
+    if (!task.recurring || !isTaskDate(task.date) || task.date > date) return;
     const id = seriesKey(task);
     const previous = latest.get(id);
     if (!previous || previous.date <= task.date) latest.set(id, task);
@@ -484,7 +484,7 @@ export const storage = {
     const data = localStorage.getItem(RECURRING_TASK_SKIPS_KEY);
     const records: RecurringTaskSkip[] = data ? JSON.parse(data) : [];
     return records.map(record => record.template
-      ? { ...record, template: normalizeTask(record.template, record.identity) }
+      ? { ...record, template: normalizeTask(record.template, record) }
       : record);
   },
 
@@ -553,7 +553,7 @@ export const storage = {
       return;
     }
     if (action === "pause" && row.paused) return;
-    const removed = tasks.filter(t => t.recurring && seriesKey(t) === id && t.date >= date && !t.completed);
+    const removed = tasks.filter(t => t.recurring && seriesKey(t) === id && isTaskDate(t.date) && t.date >= date && !t.completed);
     if (action === "pause") {
       records.push({ identity: id, date, kind: "pause" });
       // Keep version boundaries (including future edits) without leaving
@@ -621,7 +621,7 @@ export const storage = {
     let rule: PlannedTask | undefined;
     const updated = tasks.flatMap(t => {
       const matches = editSeries
-        ? t.recurring && t.date >= task.date && seriesKey(t) === seriesId
+        ? t.recurring && isTaskDate(t.date) && t.date >= task.date && seriesKey(t) === seriesId
         : t.id === id;
       if (!matches) return [t];
       affected.push(t);
@@ -684,7 +684,7 @@ export const storage = {
     const removed: PlannedTask[] = [];
     const filtered = tasks.filter(t => {
       const matches = allFuture
-        ? t.recurring && t.date >= task.date && seriesKey(t) === seriesId
+        ? t.recurring && isTaskDate(t.date) && t.date >= task.date && seriesKey(t) === seriesId
         : t.id === id;
       if (matches) removed.push(t);
       return !matches;

@@ -1,10 +1,15 @@
-import { addDays, format, parseISO } from 'date-fns';
+import { addDays, format, isValid, parseISO } from 'date-fns';
 import { PRIORITY_VALUES, type PlannedTask } from './types';
 
 export const WEEKDAYS = [1, 2, 3, 4, 5];
 export const WEEKENDS = [6, 0];
 export const DAYS = [...WEEKDAYS, ...WEEKENDS];
 export const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+// Saved dates are compared as strings, so partial dates and timestamps are unsafe too.
+export function isTaskDate(value: unknown): value is string {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && isValid(parseISO(value));
+}
 
 export function repeatLabel(days?: number[]) {
   if (!days?.length || days.length === 7) return 'Daily';
@@ -52,22 +57,31 @@ export function seriesKey(task: PlannedTask): string {
 
 // Browser storage predates the current task schema. Repair in memory on read,
 // keeping metadata and IDs intact so users can rename the task normally.
-export function normalizeTask(task: PlannedTask, templateIdentity?: string): PlannedTask {
+export function normalizeTask(task: PlannedTask, record?: RecurringTaskSkip): PlannedTask {
+  // A saved exception captures the task on that date. Creation time can differ.
+  if (record && !isTaskDate(task.date) && isTaskDate(record.date)) {
+    task = { ...task, date: record.date };
+  }
+  if (task.recurring && !task.seriesId && record?.identity) {
+    task = { ...task, seriesId: record.identity };
+  }
   const title = savedTitle(task);
   const description = typeof task.description === 'string' ? task.description : undefined;
   const priority = Object.prototype.hasOwnProperty.call(PRIORITY_VALUES, task.priority) ? task.priority : 'medium';
   if (title && title === task.title && description === task.description && priority === task.priority) return task;
   const normalized = { ...task, title: title || 'Untitled task', priority };
   if (description === undefined) delete normalized.description;
-  if (task.recurring && !task.seriesId && (!title || templateIdentity)) {
-    normalized.seriesId = templateIdentity || seriesKey(task);
+  if (task.recurring && !task.seriesId && !title) {
+    normalized.seriesId = seriesKey(task);
   }
   return normalized;
 }
 
 export function blocksDate(record: RecurringTaskSkip, date: string) {
-  if (record.kind === 'rule') return false;
-  if (record.kind === 'pause') return record.date <= date && (!record.until || record.until > date);
+  if (record.kind === 'rule' || !isTaskDate(record.date)) return false;
+  if (record.kind === 'pause') {
+    return record.date <= date && (!record.until || (isTaskDate(record.until) && record.until > date));
+  }
   return record.allFuture ? record.date <= date : record.date === date;
 }
 
@@ -81,9 +95,10 @@ export interface Schedule {
 
 export function listSchedules(tasks: PlannedTask[], records: RecurringTaskSkip[], date: string) {
   const schedules = new Map<string, Schedule>();
-  function visit(raw: PlannedTask, templateIdentity?: string) {
+  function visit(raw: PlannedTask, record?: RecurringTaskSkip) {
     if (!raw.recurring) return;
-    const task = normalizeTask(raw, templateIdentity);
+    const task = normalizeTask(raw, record);
+    if (!isTaskDate(task.date)) return;
     const id = seriesKey(task);
     const row = schedules.get(id);
     if (!row) {
@@ -97,11 +112,11 @@ export function listSchedules(tasks: PlannedTask[], records: RecurringTaskSkip[]
     }
   }
   for (const task of tasks) visit(task);
-  for (const record of records) if (record.template) visit(record.template, record.identity);
+  for (const record of records) if (record.template) visit(record.template, record);
   for (const record of records) {
     const row = schedules.get(record.identity);
     if (!row) continue;
-    if (record.allFuture) row.end = record.date;
+    if (record.allFuture && isTaskDate(record.date)) row.end = record.date;
     if (record.kind === 'pause' && blocksDate(record, date)) row.paused = true;
   }
   return [...schedules.values()].filter(row => !row.end || row.end > date)

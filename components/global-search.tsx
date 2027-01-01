@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowUpRight, Search } from 'lucide-react';
+import { isTaskDate } from '@/lib/recurrence';
 import { storage } from '@/lib/storage';
 import { useHabits } from './habit-provider';
 import { Button } from './ui/button';
@@ -24,7 +25,7 @@ function Results() {
         label: h.archived ? 'Archived habit' : 'Habit', title: h.name, text: h.description,
         href: h.archived ? '/manage#archived' : '/manage#habit-' + encodeURIComponent(h.id),
       })),
-      ...storage.getPlannedTasks().sort((a,b) => b.date.localeCompare(a.date)).map(t => ({
+      ...storage.getPlannedTasks().filter(t => isTaskDate(t.date)).sort((a,b) => b.date.localeCompare(a.date)).map(t => ({
         label: 'Task · ' + t.date, title: t.title, text: t.description,
         href: '/plan?date=' + t.date + '#task-' + encodeURIComponent(t.id),
       })),

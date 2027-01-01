@@ -4,7 +4,7 @@ import { storage } from '../.next/tests/storage.js';
 import { insights } from '../.next/tests/insights.js';
 import { occurrencePreview, seriesKey } from '../.next/tests/recurrence.js';
 import { todayProgress, dailyStreaks, getToday, calculateStreak, calculateHabitStats, formatDate } from '../.next/tests/utils-habit.js';
-import { subDays } from 'date-fns';
+import { format, parseISO, subDays } from 'date-fns';
 import { WEEKDAYS, WEEKENDS } from '../.next/tests/recurrence.js';
 import { captureDeletion } from '../.next/tests/undo.js';
 import { weeklyReport } from '../.next/tests/weekly-report.js';
@@ -434,4 +434,51 @@ test('malformed titles are recoverable on import without changing valid legacy k
   assert.equal(on('2027-01-01')[0].seriesId, 'saved');
   storage.importData(JSON.parse(JSON.stringify(storage.exportData())));
   assert.equal(on('2027-01-01').length, 1);
+});
+
+test('Schedules formats the first valid date even if the oldest copy is missing its date', () => {
+  storage.savePlannedTasks([
+    { ...task, id: 'broken', date: undefined, title: undefined, seriesId: 'reading' },
+    { ...task, seriesId: 'reading' },
+  ]);
+  const [row] = storage.getSchedules('2027-01-01');
+  assert.equal(format(parseISO(row.start), 'MMM d, yyyy'), 'Feb 28, 2024');
+  assert.equal(row.task.title, 'Read');
+  assert.deepEqual(titles('2027-01-01'), ['Read']);
+  assert.ok(storage.getPlannedTasks().some(t => t.id === 'broken'));
+});
+
+test('an undated template uses its saved exception date and respects skips and pauses', () => {
+  storage.saveRecurringTaskSkips([{
+    date: task.date, identity: 'reading', template: { ...task, date: undefined },
+  }]);
+  const [row] = storage.getSchedules(task.date);
+  assert.equal(row.start, task.date);
+  assert.equal(row.id, 'reading');
+  assert.deepEqual(titles('2024-02-27'), []);
+  assert.deepEqual(titles(task.date), []);
+  assert.deepEqual(titles('2024-02-29'), ['Read']);
+  storage.changeSchedule('reading', 'pause', '2024-03-01');
+  assert.deepEqual(titles('2026-12-31'), []);
+  storage.changeSchedule('reading', 'resume', '2027-01-01');
+  assert.deepEqual(titles('2027-01-01'), ['Read']);
+  storage.changeSchedule('reading', 'end', '2027-01-02');
+  assert.equal(storage.getSchedules('2027-01-01')[0].end, '2027-01-02');
+  assert.deepEqual(storage.getSchedules('2027-01-02'), []);
+  assert.deepEqual(titles('2027-01-02'), []);
+});
+
+test('invalid dates cannot create phantom repeats or hide a valid schedule', () => {
+  const invalid = [undefined, null, 123, '', '2025-02-29', '2024-13-01', 'bad'];
+  storage.savePlannedTasks([task, ...invalid.map((date, i) => ({
+    ...task, id: 'invalid-' + i, date, title: 'Broken ' + i,
+  }))]);
+  storage.saveRecurringTaskSkips([
+    { identity: seriesKey(task), date: '2025-02-29', allFuture: true },
+    { identity: seriesKey(task), kind: 'pause', date: task.date, until: 'not-a-date' },
+    { identity: 'invalid', date: undefined, template: { ...task, date: undefined } },
+  ]);
+  assert.deepEqual(storage.getSchedules('2027-01-01').map(r => [r.start, r.end]), [[task.date, undefined]]);
+  assert.deepEqual(titles('2027-01-01'), ['Read']);
+  assert.equal(storage.getPlannedTasks().length, invalid.length + 2);
 });

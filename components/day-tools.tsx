@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { format, parseISO, subDays } from 'date-fns';
 import { Check, History, Pause, Play, RotateCcw, Timer } from 'lucide-react';
 import { toast } from 'sonner';
-import { seriesKey } from '@/lib/recurrence';
+import { isTaskDate, seriesKey } from '@/lib/recurrence';
 import { storage } from '@/lib/storage';
 import { PlannedTask } from '@/lib/types';
 import { formatDate, getActiveHabitsForDate, onVacation } from '@/lib/utils-habit';
@@ -33,7 +33,8 @@ function Recovery() {
   const done = new Set(entries.filter(e => e.date === date && e.completed).map(e => e.habitId));
   const missed = getActiveHabitsForDate(habits, date, vacations).filter(h => !done.has(h.id));
   const tasks = storage.previewDay(date).filter(t => !t.completed);
-  const older = storage.getPlannedTasks().filter(t => !t.completed && t.date < today && !onVacation(vacations, t.date));
+  const older = storage.getPlannedTasks().filter(t =>
+    !t.completed && isTaskDate(t.date) && t.date < today && !onVacation(vacations, t.date));
   const days = [...new Set(older.map(t => t.date))].sort().reverse();
   return (
     <>
