@@ -37,7 +37,7 @@ export function HabitOptions({ initial }: { initial?: Habit }) {
               <Input className="mt-1" name="unit" required pattern=".*\S.*" maxLength={24} defaultValue={initial?.goal?.unit} placeholder="minutes" />
             </label>
           </div>
-          <p className="text-xs leading-relaxed text-muted-foreground">Log your daily total in Track. The amount determines your score, even when tasks are linked.</p>
+          <p className="text-xs leading-relaxed text-muted-foreground">This goal applies on days without linked tasks. On task days, each task earns points based on its priority. Finish all tasks to complete the habit.</p>
         </>}
       </div>
     </>

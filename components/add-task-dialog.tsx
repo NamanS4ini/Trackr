@@ -22,7 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Habit, Priority, PlannedTask } from '@/lib/types';
+import { Habit, Priority, PlannedTask, PRIORITY_VALUES } from '@/lib/types';
 import { generateId } from '@/lib/utils-habit';
 import { DAYS } from '@/lib/recurrence';
 import { RepeatPicker } from './repeat-picker';
@@ -184,7 +184,9 @@ export function AddTaskDialog({ date, habits, existingTasks, onAddTask, children
 
             {recurring && <RepeatPicker date={date} days={days} onChange={setDays} />}
             <div className="grid gap-2">
-              <Label htmlFor="priority">Priority</Label>
+              <Label htmlFor="priority">Priority {habitId !== 'none' && <span className="text-muted-foreground">
+                · {PRIORITY_VALUES[priority]} {priority === 'low' ? 'point' : 'points'}
+              </span>}</Label>
               <Select value={priority} onValueChange={(value) => setPriority(value as Priority)}>
                 <SelectTrigger id="priority">
                   <SelectValue />

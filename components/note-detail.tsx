@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { HabitDot, PriorityPill } from './habit-indicators';
+import { HabitDot, HabitPoints } from './habit-indicators';
 import AppLayout from '@/components/app-layout';
 import { storage } from '@/lib/storage';
 import { Habit, HabitEntry, DayNote } from '@/lib/types';
@@ -127,7 +127,7 @@ export default function NoteDetail({ date }: { date: string }) {
                       <div className="flex items-start justify-between gap-3 mb-2">
                         <div className="flex items-center gap-2">
                           <h3 className="font-medium"><span className="mr-2 inline-flex align-middle"><HabitDot color={habit.color} icon={habit.icon} /></span>{habit.name}</h3>
-                          <PriorityPill priority={habit.priority} points />
+                          <HabitPoints priority={habit.priority} taskPoints={entry.taskPoints} />
                         </div>
                         {entry.completed && (
                           <CheckCircle2 className="h-5 w-5 text-green-500 flex-shrink-0" />

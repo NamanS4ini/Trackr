@@ -10,7 +10,7 @@ import { TaskDrag, DayTarget } from './planner-drag';
 import { TaskList } from '@/components/task-list';
 import { ChevronLeft, ChevronRight, ArrowUpDown } from 'lucide-react';
 import { useHabits } from './habit-provider';
-import { formatDate, getWeekDates, onVacation } from '@/lib/utils-habit';
+import { formatDate, getActiveHabitsForDate, getWeekDates, onVacation, taskProgress } from '@/lib/utils-habit';
 import Link from 'next/link';
 import { Repeat } from 'lucide-react';
 
@@ -81,20 +81,8 @@ export function PlannerView({
   const tasksLinkedToHabits = tasks.filter(t => t.habitId).length;
   const standaloneTasksCount = tasks.filter(t => !t.habitId).length;
 
-  // Calculate estimated score
-  const estimatedScore = tasks
-    .filter(t => t.habitId)
-    .reduce((score, task) => {
-      const habit = habits.find(h => h.id === task.habitId);
-      if (!habit || habit.goal || onVacation(vacations, selectedDate)) return score;
-
-      // Calculate what percentage this task contributes to the habit
-      const habitTasks = tasks.filter(t => t.habitId === task.habitId);
-      const taskWeight = 1 / habitTasks.length;
-      const habitPoints = { low: 1, medium: 2, high: 3, critical: 5 }[habit.priority];
-
-      return score + (habitPoints * taskWeight);
-    }, 0);
+  const due = new Set(getActiveHabitsForDate(habits, selectedDate, vacations).map(h => h.id));
+  const points = taskProgress(tasks.filter(t => t.habitId && due.has(t.habitId)));
 
   return (
     <TaskDrag tasks={tasks} onReorder={() => {
@@ -178,7 +166,7 @@ export function PlannerView({
         <dl className="grid grid-cols-4 divide-x text-center">
           {[
             ['Total tasks', totalTasks], ['Completed', completedTasks],
-            ['Habit tasks', tasksLinkedToHabits], ['Est. points', estimatedScore.toFixed(1)],
+            ['Habit tasks', tasksLinkedToHabits], ['Task points', points.earned + '/' + points.total],
           ].map(([label, value]) => (
             <div key={label} className="flex flex-col-reverse gap-0.5">
               <dt className="text-[11px] text-muted-foreground sm:text-sm">{label}</dt>
@@ -228,7 +216,8 @@ export function PlannerView({
         )}
         {hideDone && totalTasks > 0 && totalTasks === completedTasks ? <p className="py-3 text-sm text-muted-foreground">All tasks complete.</p> :
         <TaskList
-          tasks={hideDone ? tasks.filter(t => !t.completed) : tasks}
+          tasks={tasks}
+          hideDone={hideDone}
           habits={habits}
           date={selectedDate}
           onToggleTask={onToggleTask}

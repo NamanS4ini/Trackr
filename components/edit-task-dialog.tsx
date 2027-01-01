@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Habit, PlannedTask, Priority } from '@/lib/types';
+import { Habit, PlannedTask, Priority, PRIORITY_VALUES } from '@/lib/types';
 import { Clock, Globe, Shield } from 'lucide-react';
 import { DAYS } from '@/lib/recurrence';
 import { RepeatPicker } from './repeat-picker';
@@ -129,7 +129,9 @@ export function EditTaskDialog({ task, habits, open, onOpenChange, onSave, mode 
             </div>
             {recurring && task && <RepeatPicker task={task} date={task.date} days={days} onChange={setDays} />}
             <div className="grid gap-2">
-              <Label htmlFor="priority">Priority</Label>
+              <Label htmlFor="priority">Priority {habitId !== 'none' && <span className="text-muted-foreground">
+                · {PRIORITY_VALUES[priority]} {priority === 'low' ? 'point' : 'points'}
+              </span>}</Label>
               <Select value={priority} onValueChange={(v) => setPriority(v as Priority)}>
                 <SelectTrigger id="priority"><SelectValue /></SelectTrigger>
                 <SelectContent>

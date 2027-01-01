@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { HabitDot, PriorityPill, TimeStatusPill, type TimeStatus } from './habit-indicators';
+import { HabitDot, HabitPoints, PriorityPill, TimeStatusPill, type TimeStatus } from './habit-indicators';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Habit, HabitEntry, PlannedTask } from '@/lib/types';
@@ -404,12 +404,12 @@ export function HabitChecklist({ habits, entries, date, onToggle, onUpdateNote, 
                     <button
                       aria-label={habit.name}
                       aria-pressed={isCompleted}
-                      disabled={hasTasks && !habit.goal}
+                      disabled={hasTasks}
                       onClick={e => { e.stopPropagation(); handleToggle(habit.id); }}
                       className={`grid size-5 shrink-0 place-items-center rounded-full transition-colors ${
                         isCompleted ? 'bg-primary text-primary-foreground' : 'border border-zinc-500 hover:bg-secondary'
                       } disabled:cursor-default`}
-                      title={habit.goal ? 'Toggle daily goal' : hasTasks ? 'Complete all tasks to mark habit as complete' : ''}
+                      title={hasTasks ? 'Complete all tasks to finish this habit' : habit.goal ? 'Toggle daily goal' : ''}
                     >
                       {isCompleted && <Check className="size-3.5" />}
                     </button>
@@ -419,10 +419,10 @@ export function HabitChecklist({ habits, entries, date, onToggle, onUpdateNote, 
                         <h3 className={`wrap-anywhere text-[15px] font-medium ${isCompleted ? 'text-zinc-200' : 'text-zinc-100'}`}>
                           <span className="mr-2 inline-flex align-middle"><HabitDot color={habit.color} icon={habit.icon} /></span>{habit.name}
                         </h3>
-                        <PriorityPill priority={habit.priority} points />
+                        <HabitPoints priority={habit.priority} taskPoints={entry?.taskPoints} />
                         {hasTasks && (
                           <Badge variant="secondary" className="text-xs px-1.5 py-0 h-4">
-                            {completedTasksCount}/{habitTasks.length} tasks{!habit.goal && ` • ${completionPercentage}%`}
+                            {completedTasksCount}/{habitTasks.length} tasks · {completionPercentage}%
                           </Badge>
                         )}
                         <TimeStatusPill status={habitStatus} />
@@ -503,7 +503,7 @@ export function HabitChecklist({ habits, entries, date, onToggle, onUpdateNote, 
                     </Button>
                   </div>
 
-                  {habit.goal && <GoalProgress key={entry?.amount ?? 0} goal={habit.goal} id={habit.id}
+                  {mounted && !hasTasks && habit.goal && <GoalProgress key={entry?.amount ?? 0} goal={habit.goal} id={habit.id}
                     amount={entry?.amount ?? 0} date={date} />}
                   {showTasks && hasTasks && (
                     <div className="mt-3 sm:pl-8 space-y-2" onClick={(e) => e.stopPropagation()}>
@@ -535,6 +535,7 @@ export function HabitChecklist({ habits, entries, date, onToggle, onUpdateNote, 
                                 </p>
                               )}
                               <div className="flex flex-wrap items-center gap-2 mt-1">
+                                <PriorityPill priority={task.priority} points />
                                 <TimeStatusPill status={taskStatus} />
                                 {timeRange && (
                                   <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">

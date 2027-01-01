@@ -4,11 +4,10 @@ import {
   HabitEntry,
   DayNote,
   PlannedTask,
-  PRIORITY_VALUES,
   YearData,
 } from "./types";
 import { isMatch } from "date-fns";
-import { generateId, getToday, onVacation } from "./utils-habit";
+import { generateId, getToday, onVacation, taskProgress } from "./utils-habit";
 import { blocksDate, firstOccurrence, isTaskDate, listSchedules, normalizeTask, RecurringTaskSkip, scheduledOn, seriesKey } from "./recurrence";
 
 const VACATIONS_KEY = "habit-tracker-vacations";
@@ -95,37 +94,65 @@ function recordException(task: PlannedTask, allFuture: boolean) {
   storage.saveRecurringTaskSkips(skips);
 }
 
-// A series edit can touch two habits and several already-planned days.
-// Recalculate those groups in one pass without creating dates in between.
-function refreshHabitProgress(tasks: PlannedTask[], affected: Pick<PlannedTask, "habitId" | "date">[]) {
+function readEntries(): HabitEntry[] {
+  return JSON.parse(localStorage.getItem(ENTRIES_KEY) ?? '[]');
+}
+
+// Rebuild saved task scores on read for older entries and browser extension edits.
+// Writes also include the old links so removing the last task restores the goal.
+function applyTaskProgress(
+  entries: HabitEntry[], tasks: PlannedTask[], habits: Habit[],
+  affected?: Pick<PlannedTask, "habitId" | "date">[],
+) {
   const groups = new Map<string, { habitId: string; date: string; tasks: PlannedTask[] }>();
-  for (const { habitId, date } of affected) {
-    if (habitId) groups.set(`${date}:${habitId}`, { habitId, date, tasks: [] });
+  const byId = new Map(habits.map(h => [h.id, h]));
+  for (const { habitId, date } of affected ?? tasks) {
+    if (!habitId || (!affected && !byId.has(habitId)) || !isTaskDate(date)) continue;
+    const key = `${date}:${habitId}`;
+    if (!groups.has(key)) groups.set(key, { habitId, date, tasks: [] });
   }
-  if (!groups.size) return;
+  if (!groups.size) return entries;
   for (const task of tasks) {
     if (task.habitId) groups.get(`${task.date}:${task.habitId}`)?.tasks.push(task);
   }
 
   const vacations = storage.getVacations();
-  const measured = new Set(storage.getHabits().filter(h => h.goal).map(h => h.id));
-  const entries = storage.getEntries();
+  const today = getToday();
   const existing = new Map(entries.map(e => [`${e.date}:${e.habitId}`, e]));
   for (const [key, { habitId, date, tasks: linked }] of groups) {
-    // A measured habit is scored by its quantity, even with linked reminders.
-    if (measured.has(habitId) || onVacation(vacations, date)) continue;
+    if (onVacation(vacations, date)) continue;
     const previous = existing.get(key);
     if (!previous && !linked.length) continue;
+    // Recovery can move unfinished work without changing an earlier day's score.
+    if (!affected && previous?.taskPoints && date < today && (previous.tasks?.length ?? 0) > linked.length) continue;
     const entry: HabitEntry = previous ?? { habitId, date, completed: false };
-    const weight = linked.reduce((sum, t) => sum + PRIORITY_VALUES[t.priority], 0);
-    const earned = linked.reduce((sum, t) => sum + (t.completed ? PRIORITY_VALUES[t.priority] : 0), 0);
-    entry.completionPercentage = weight ? (earned / weight) * 100 : 0;
-    entry.completed = linked.length > 0 && linked.every(t => t.completed);
-    entry.completedAt = entry.completed ? entry.completedAt ?? new Date().toISOString() : undefined;
+    if (linked.length) {
+      const { earned, total, percent, completed } = taskProgress(linked);
+      entry.taskPoints = { earned, total };
+      entry.completionPercentage = percent;
+      entry.completed = completed;
+    } else {
+      delete entry.taskPoints;
+      const goal = byId.get(habitId)?.goal;
+      const amount = entry.amount ?? 0;
+      entry.completionPercentage = goal ? Math.min(100, amount / goal.target * 100) : 0;
+      entry.completed = !!goal && amount >= goal.target;
+    }
     entry.tasks = linked.map(t => t.id);
+    if (!entry.completed) delete entry.completedAt;
+    else if (!entry.completedAt) {
+      entry.completedAt = linked.map(t => t.completedAt).filter(Boolean).sort().pop()
+        ?? (affected ? new Date().toISOString() : undefined);
+    }
     if (!previous) entries.push(entry);
   }
-  storage.saveEntries(entries);
+  return entries;
+}
+
+function refreshHabitProgress(tasks: PlannedTask[], affected: Pick<PlannedTask, "habitId" | "date">[]) {
+  if (affected.some(t => t.habitId)) {
+    storage.saveEntries(applyTaskProgress(readEntries(), tasks, storage.getHabits(), affected));
+  }
 }
 
 interface Backup {
@@ -177,7 +204,8 @@ export const storage = {
   setAmount: (habitId: string, date: string, amount: number) => {
     const goal = storage.getHabits().find(h => h.id === habitId)?.goal;
     if (!goal || !Number.isFinite(amount) || amount < 0 || onVacation(storage.getVacations(), date)) return;
-    const entries = storage.getEntries();
+    if (storage.previewDay(date).some(t => t.habitId === habitId)) return;
+    const entries = readEntries();
     const previous = entries.find(e => e.date === date && e.habitId === habitId);
     const completed = amount >= goal.target;
     const entry = {
@@ -219,12 +247,12 @@ export const storage = {
       if (JSON.stringify(oldGoal) !== JSON.stringify(goal)) {
         const date = getToday();
         const entry = storage.getEntriesForDate(date).find(e => e.habitId === id);
-        if (goal && entry) storage.setAmount(id, date, entry.amount ?? (entry.completed ? goal.target : 0));
-        if (!goal && entry) {
-          const tasks = storage.getPlannedTasksForHabit(id, date);
-          if (tasks.length) refreshHabitProgress(tasks, tasks);
-          else storage.saveEntries(storage.getEntries().map(e => e.date === date && e.habitId === id
-            ? { ...e, amount: undefined, completionPercentage: e.completed ? 100 : 0 } : e));
+        if (entry && !goal) {
+          storage.saveEntries(storage.getEntries().map(e => e.date === date && e.habitId === id
+            ? { ...e, amount: undefined, completionPercentage: e.taskPoints ? e.completionPercentage : e.completed ? 100 : 0 }
+            : e));
+        } else if (entry && goal && !entry.taskPoints) {
+          storage.setAmount(id, date, entry.amount ?? (entry.completed ? goal.target : 0));
         }
       }
     }
@@ -263,10 +291,12 @@ export const storage = {
   },
 
   // Entries
-  getEntries: (): HabitEntry[] => {
+  getEntries: (previewDate?: string): HabitEntry[] => {
     if (typeof window === "undefined") return [];
-    const data = localStorage.getItem(ENTRIES_KEY);
-    return data ? JSON.parse(data) : [];
+    const tasks = storage.getPlannedTasks();
+    // Include today's pending repeats on the dashboard before Track or Plan opens.
+    if (previewDate) tasksForDate(tasks, storage.getRecurringTaskSkips(), previewDate);
+    return applyTaskProgress(readEntries(), tasks, storage.getHabits());
   },
 
   saveEntries: (entries: HabitEntry[]): void => {
@@ -286,59 +316,21 @@ export const storage = {
 
   toggleEntry: (habitId: string, date: string, note?: string): void => {
     if (onVacation(storage.getVacations(), date)) return;
-    const goal = storage.getHabits().find(h => h.id === habitId)?.goal;
-    if (goal) {
-      const done = storage.getEntriesForDate(date).some(e => e.habitId === habitId && e.completed);
-      storage.setAmount(habitId, date, done ? 0 : goal.target);
+    if (storage.previewDay(date).some(t => t.habitId === habitId)) {
       if (note !== undefined) storage.updateEntryNote(habitId, date, note);
       return;
     }
-    const entries = storage.getEntries();
-    const existingIndex = entries.findIndex(
-      (e) => e.habitId === habitId && e.date === date,
-    );
-
-    // Get tasks for this habit and date to calculate completion percentage
-    const habitTasks = storage
-      .getPlannedTasksForDate(date)
-      .filter((t) => t.habitId === habitId);
-    const hasTasks = habitTasks.length > 0;
-    const completionPercentage = hasTasks
-      ? (habitTasks.filter((t) => t.completed).length / habitTasks.length) * 100
-      : 100;
-
-    if (existingIndex !== -1) {
-      // Toggle completion
-      const wasCompleted = entries[existingIndex].completed;
-      entries[existingIndex].completed = !wasCompleted;
-
-      // Update completedAt timestamp
-      if (!wasCompleted) {
-        entries[existingIndex].completedAt = new Date().toISOString();
-      } else {
-        entries[existingIndex].completedAt = undefined;
-      }
-
-      if (note !== undefined) {
-        entries[existingIndex].note = note;
-      }
-
-      // Update completion percentage and tasks array
-      entries[existingIndex].completionPercentage = completionPercentage;
-      entries[existingIndex].tasks = habitTasks.map((t) => t.id);
-    } else {
-      // Create new entry
-      entries.push({
-        habitId,
-        date,
-        completed: true,
-        completedAt: new Date().toISOString(),
-        note,
-        completionPercentage,
-        tasks: habitTasks.map((t) => t.id),
-      });
-    }
-
+    const goal = storage.getHabits().find(h => h.id === habitId)?.goal;
+    const entries = readEntries();
+    const previous = entries.find(e => e.habitId === habitId && e.date === date);
+    const completed = !previous?.completed;
+    const entry: HabitEntry = previous ?? { habitId, date, completed };
+    entry.completed = completed;
+    entry.completedAt = completed ? new Date().toISOString() : undefined;
+    entry.completionPercentage = completed ? 100 : 0;
+    if (goal) entry.amount = completed ? goal.target : 0;
+    if (note !== undefined) entry.note = note;
+    if (!previous) entries.push(entry);
     storage.saveEntries(entries);
   },
 
@@ -391,7 +383,7 @@ export const storage = {
       storage.saveRecurringTaskSkips(data.recurringTaskSkips ?? []);
     }
     if (data.dayNotes) storage.saveDayNotes(data.dayNotes);
-    archivePastYears(data.habits, data.entries, true);
+    archivePastYears(data.habits, storage.getEntries(), true);
   },
 
   // Year archiving
@@ -404,7 +396,11 @@ export const storage = {
   getYearData: (year: number): YearData | null => {
     if (typeof window === "undefined") return null;
     const data = localStorage.getItem(`habit-tracker-year-${year}`);
-    return data ? JSON.parse(data) : null;
+    if (!data) return null;
+    const archive: YearData = JSON.parse(data);
+    const tasks = storage.getPlannedTasks().filter(t => isTaskDate(t.date) && t.date.startsWith(year + '-'));
+    applyTaskProgress(archive.entries, tasks, archive.habits);
+    return archive;
   },
 
   checkAndArchiveIfNewYear: (): boolean => {

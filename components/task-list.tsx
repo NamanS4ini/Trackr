@@ -3,7 +3,7 @@
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { GripVertical, CalendarArrowUp } from 'lucide-react';
-import { getToday } from '@/lib/utils-habit';
+import { getToday, taskProgress } from '@/lib/utils-habit';
 import { moveOccurrence } from './day-tools';
 import { useState, useEffect } from 'react';
 import { PlannedTask, Habit } from '@/lib/types';
@@ -82,6 +82,7 @@ interface TaskListProps {
   onDeleteTask: (taskId: string, mode?: 'day-only' | 'all-future') => void;
   onEditTask: (taskId: string, updates: Partial<PlannedTask>, mode?: 'day-only' | 'all-future') => void;
   groupByHabit?: boolean;
+  hideDone?: boolean;
   readOnly?: boolean;
   allowDelete?: boolean;
   sortByTime?: boolean;
@@ -95,6 +96,7 @@ export function TaskList({
   onDeleteTask,
   onEditTask,
   groupByHabit = true,
+  hideDone = false,
   readOnly = false,
   allowDelete = true,
   sortByTime = false,
@@ -135,7 +137,7 @@ export function TaskList({
     })
     : tasks;
 
-  const renderTask = (task: PlannedTask) => (
+  const renderTask = (task: PlannedTask) => hideDone && task.completed ? null : (
     <TaskItem
       key={task.id}
       arrange={!groupByHabit && allowDelete && !sortByTime}
@@ -162,9 +164,9 @@ export function TaskList({
       <div className="space-y-6">
         {Array.from(tasksByHabit.entries()).map(([habitKey, habitTasks]) => {
           const habit = habitKey !== 'standalone' ? habits.find((h) => h.id === habitKey) : null;
-          const completedCount = habitTasks.filter((t) => t.completed).length;
+          const { done: completedCount, completed, percent } = taskProgress(habitTasks);
+          if (hideDone && completed) return null;
           const totalCount = habitTasks.length;
-          const completionPercentage = Math.round((completedCount / totalCount) * 100);
 
           return (
             <div key={habitKey} className="space-y-2">
@@ -175,7 +177,7 @@ export function TaskList({
                     <h3 className="font-semibold text-base sm:text-lg">{habit.name}</h3>
                     <Badge variant="outline" className="text-xs">{completedCount}/{totalCount} tasks</Badge>
                   </div>
-                  <div className="text-xs sm:text-sm text-muted-foreground">{completionPercentage}% complete</div>
+                  <div className="text-xs sm:text-sm text-muted-foreground">{Math.round(percent)}% complete</div>
                 </div>
               ) : (
                 <div className="flex items-center justify-between">
@@ -299,7 +301,7 @@ function TaskItem({ arrange, task, date, habits, onToggle, onDelete, onEdit, rea
             </div>
 
             <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
-              <PriorityPill priority={task.priority} />
+              <PriorityPill priority={task.priority} points={!!task.habitId} />
 
               {!task.completed && (
                 <Popover open={moveOpen} onOpenChange={setMoveOpen}>

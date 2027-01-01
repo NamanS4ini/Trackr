@@ -19,7 +19,7 @@ Trackr is designed for people who want one place to manage habits, plan the day,
 
 ## Everyday tools
 
-- **Track** shows a priority-weighted progress ring. Set a target and unit when adding or editing a habit, then log a total or use the step buttons. Quantity determines progress for measured habits, including when they have linked tasks.
+- **Track** shows a priority-weighted progress ring. Set a target and unit when adding or editing a habit, then log a total or use the step buttons. On days with linked tasks, the goal is hidden and the habit completes when all its tasks are done. Removing the last task restores any amount logged for that day.
 - **Focus** starts a 15, 25 or 45 minute session for one of today's unfinished tasks. Closing the dialog ends the timer. Complete the task explicitly when finished.
 - **Review missed days** lets you inspect any past date without saving recurring copies just for viewing. Move unfinished work to today or later. A moved repeat becomes a one-time task and the series continues on its normal schedule.
 - **Plan** previews the next five occurrences, excluding skips, pauses and vacations. Use Arrange to drag tasks into order or onto an available date in the week strip. The calendar action on a task supports other dates. Use Hide done to collapse completed items.
@@ -116,8 +116,8 @@ Trackr uses weighted scoring so that task completion affects habit completion mo
 
 - Habit priority levels: Low, Medium, High, Critical
 - Task priority levels: Low, Medium, High, Critical
-- Completion is calculated from the sum of task weights completed versus total task weight
-- Habits without tasks behave like simple completed/incomplete items
+- Linked tasks replace the habit’s points for the day. Low earns 1 point, medium 2, high 3 and critical 5. Completing a high-priority task with a low-priority task left earns 3 of 4 points (75%).
+- On days without tasks, a habit earns its own priority points through a checkmark or progress toward its daily goal
 - Habits with tasks auto-complete once all tasks are done
 
 ## 🗓️ Calendar Heatmap Behavior

@@ -33,7 +33,7 @@ export function HabitProvider({ children }: { children: ReactNode }) {
   const loadData = () => {
     setVacations(storage.getVacations());
     setHabits(storage.getHabits());
-    setEntries(storage.getEntries());
+    setEntries(storage.getEntries(getToday()));
   };
 
   useEffect(() => {
@@ -65,7 +65,7 @@ export function HabitProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('storage', handleSync);
       window.removeEventListener('trackr-sync', handleSync);
     };
-  }, []);
+  }, [today]);
 
   const addHabit = (habit: Habit) => {
     storage.addHabit(habit);

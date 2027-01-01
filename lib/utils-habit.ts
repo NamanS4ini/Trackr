@@ -69,54 +69,49 @@ export function calculateHabitStats(habit: Habit, entries: HabitEntry[], habits:
   };
 }
 
-export function calculateDailyScore(habits: Habit[], entries: HabitEntry[], date: string): number {
-  const dateEntries = entries.filter((e) => e.date === date);
-  let score = 0;
-  
-  dateEntries.forEach((entry) => {
-    const habit = habits.find((h) => h.id === entry.habitId);
-    if (habit) {
-      const completionPercentage = entry.completionPercentage ?? 100;
-      // Only count if:
-      // 1. Habit is fully completed (completed=true), OR
-      // 2. Has partial task completion (completionPercentage < 100 means tasks are in progress)
-      if (entry.completed || (completionPercentage > 0 && completionPercentage < 100)) {
-        score += (PRIORITY_VALUES[habit.priority] * completionPercentage) / 100;
-      }
+export function taskProgress(tasks: PlannedTask[]) {
+  let earned = 0, total = 0, done = 0;
+  for (const task of tasks) {
+    const points = PRIORITY_VALUES[task.priority];
+    total += points;
+    if (task.completed) {
+      earned += points;
+      done++;
     }
-  });
-
-  return Math.round(score * 10) / 10; // Round to 1 decimal place
+  }
+  const completed = tasks.length > 0 && done === tasks.length;
+  return { earned, total, done, completed, percent: total ? earned / total * 100 : 0 };
 }
 
-export function calculateHabitCompletionPercentage(habitId: string, date: string, tasks: PlannedTask[]): number {
-  const habitTasks = tasks.filter(t => t.habitId === habitId && t.date === date);
-  if (habitTasks.length === 0) return 100;
-  
-  const completedTasks = habitTasks.filter(t => t.completed).length;
-  return Math.round((completedTasks / habitTasks.length) * 100);
+function dailyTotals(habits: Habit[], entries: HabitEntry[], date: string) {
+  const byHabit = new Map(entries.filter(e => e.date === date).map(e => [e.habitId, e]));
+  let earned = 0, total = 0, done = 0;
+  for (const habit of habits) {
+    const entry = byHabit.get(habit.id);
+    if (entry?.completed) done++;
+    if (entry?.taskPoints) {
+      total += entry.taskPoints.total;
+      earned += entry.taskPoints.earned;
+    } else {
+      const points = PRIORITY_VALUES[habit.priority];
+      total += points;
+      const percent = entry?.completionPercentage ?? 0;
+      earned += entry?.completed ? points : percent < 100 ? points * percent / 100 : 0;
+    }
+  }
+  return {
+    score: Math.round(earned * 10) / 10,
+    done,
+    percent: total ? Math.round(earned / total * 100) : 0,
+  };
+}
+
+export function calculateDailyScore(habits: Habit[], entries: HabitEntry[], date: string): number {
+  return dailyTotals(habits, entries, date).score;
 }
 
 export function getTomorrow(): string {
   return formatDate(addDays(new Date(), 1));
-}
-
-export function calculateTaskWeightage(
-  task: PlannedTask,
-  habit: Habit | undefined,
-  allTasksForHabit: PlannedTask[]
-): number {
-  if (!habit) return 0; // Standalone tasks have no weightage
-  
-  const habitPoints = PRIORITY_VALUES[habit.priority];
-  const taskPriorityMultiplier = PRIORITY_VALUES[task.priority];
-  const numberOfTasks = allTasksForHabit.length;
-  
-  if (numberOfTasks === 0) return 0;
-  
-  // Calculate: (HabitPriority * TaskPriority) / TotalTasks
-  // This ensures higher priority tasks within a habit are worth more
-  return (habitPoints * taskPriorityMultiplier) / numberOfTasks;
 }
 
 export function getHeatmapData(habits: Habit[], entries: HabitEntry[], days: number = 90) {
@@ -353,10 +348,7 @@ export function onVacation(vacations: Vacation[], date: string) {
 
 export function todayProgress(habits: Habit[], entries: HabitEntry[], date: string, vacations: Vacation[]) {
   const due = getActiveHabitsForDate(habits, date, vacations);
-  const score = calculateDailyScore(due, entries, date);
-  const max = due.reduce((total, h) => total + PRIORITY_VALUES[h.priority], 0);
-  const done = due.filter(h => entries.some(e => e.date === date && e.completed && e.habitId === h.id)).length;
-  return { due, score, done, percent: max ? Math.round(score / max * 100) : 0 };
+  return { due, ...dailyTotals(due, entries, date) };
 }
 
 export function dailyStreaks(habits: Habit[], entries: HabitEntry[], today: string, vacations: Vacation[]) {

@@ -1,5 +1,5 @@
 import { CircleAlert, Clock3, Activity } from 'lucide-react';
-import { PRIORITY_VALUES, type Priority } from '@/lib/types';
+import { PRIORITY_VALUES, type HabitEntry, type Priority } from '@/lib/types';
 
 export type TimeStatus = 'completed' | 'running' | 'missed' | 'upcoming' | 'no-time';
 
@@ -32,6 +32,16 @@ export function PriorityPill({ priority, points = false }: { priority: Priority;
   return (
     <span title={priority + ' priority'} className={`inline-flex shrink-0 rounded-md px-2 py-0.5 text-xs font-medium ${priorityStyles[priority]}`}>
       {points ? `${value} ${value === 1 ? 'pt' : 'pts'}` : priority[0].toUpperCase() + priority.slice(1)}
+    </span>
+  );
+}
+
+export function HabitPoints({ priority, taskPoints }: { priority: Priority; taskPoints?: HabitEntry['taskPoints'] }) {
+  if (!taskPoints) return <PriorityPill priority={priority} points />;
+  return (
+    <span className="inline-flex shrink-0 rounded-md bg-primary/10 px-2 py-0.5 text-xs font-medium tabular-nums text-primary"
+      title="Points earned from linked tasks">
+      {taskPoints.earned}/{taskPoints.total} pts
     </span>
   );
 }

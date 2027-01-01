@@ -39,7 +39,8 @@ export interface HabitEntry {
   completedAt?: string; // ISO timestamp when completed
   note?: string;
   tasks?: string[]; // Array of PlannedTask IDs linked to this habit entry
-  completionPercentage?: number; // 0-100, calculated from tasks (defaults to 100 if no tasks)
+  taskPoints?: { earned: number; total: number };
+  completionPercentage?: number; // 0–100 from linked tasks or the daily goal
 }
 
 export interface PlannedTask {

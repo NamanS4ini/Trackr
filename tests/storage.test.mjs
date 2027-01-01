@@ -343,24 +343,102 @@ test('manual order leaves other dates alone', () => {
   assert.equal(storage.getPlannedTasks().find(t => t.id === 'other').order, 9);
 });
 
-test('goal progress controls partial scores independently of linked tasks and survives backup', () => {
+test('task priorities replace the daily goal and habit points until the last task is removed', () => {
   const today = getToday();
   storage.addHabit({ ...reading, icon: '📚', goal: { target: 20, unit: 'pages' } });
-  storage.setAmount('book', today, 5);
-  storage.addPlannedTask({ ...task, date: today, habitId: 'book' });
-  storage.toggleTaskCompletion(task.id);
   const progress = () => todayProgress(storage.getHabits(), storage.getEntries(), today, []);
-  assert.equal(progress().score, 0.5);
-  assert.equal(progress().percent, 25);
+  const check = (score, percent, done) => {
+    const result = progress();
+    assert.deepEqual([result.score, result.percent, result.done], [score, percent, done]);
+  };
+  storage.setAmount('book', today, 5);
+  check(0.5, 25, 0);
+  storage.addPlannedTask({ ...task, date: today, recurring: false, habitId: 'book' });
+  storage.addPlannedTask({ ...task, id: 'extra', date: today, recurring: false, habitId: 'book', priority: 'low' });
+  storage.toggleEntry('book', today, 'Keep this note');
   storage.setAmount('book', today, 24);
-  assert.equal(progress().score, 2);
-  assert.equal(progress().done, 1);
-  const backup = storage.exportData();
+  check(0, 0, 0);
+  storage.toggleTaskCompletion(task.id);
+  check(3, 75, 0);
+  assert.equal(storage.getEntries()[0].completionPercentage, 75);
+  storage.toggleTaskCompletion('extra');
+  check(4, 100, 1);
   storage.toggleEntry('book', today);
-  assert.equal(progress().percent, 0);
-  storage.importData(backup);
-  assert.equal(storage.getEntries()[0].amount, 24);
+  check(4, 100, 1);
+  storage.toggleTaskCompletion(task.id);
+  check(1, 25, 0);
+  storage.importData(JSON.parse(JSON.stringify(storage.exportData())));
+  check(1, 25, 0);
+  storage.deletePlannedTask(task.id);
+  check(1, 100, 1);
+  storage.deletePlannedTask('extra');
+  check(0.5, 25, 0);
+  assert.equal(storage.getEntries()[0].note, 'Keep this note');
+  assert.equal(storage.getEntries()[0].amount, 5);
   assert.equal(storage.getHabits()[0].icon, '📚');
+  storage.toggleEntry('book', today);
+  check(2, 100, 1);
+});
+
+test('legacy goal entries and other habits contribute their own available points', () => {
+  const date = '2024-02-28';
+  storage.saveHabits([{ ...reading, goal: { target: 20, unit: 'pages' } }, { ...reading, id: 'other' }]);
+  storage.saveEntries([{ habitId: 'book', date, completed: true, amount: 20, completionPercentage: 100 }]);
+  storage.savePlannedTasks([
+    { ...task, habitId: 'book', completed: true },
+    { ...task, id: 'extra', seriesId: 'extra', priority: 'low', habitId: 'book' },
+    { ...task, id: 'solo', priority: 'critical', completed: true },
+  ]);
+  const progress = () => todayProgress(storage.getHabits(), storage.getEntries(), date, []);
+  assert.equal(progress().percent, 50);
+  assert.equal(progress().done, 0);
+  assert.equal(weeklyReport(storage.getHabits(), storage.getEntries(), date, 0).points, 3);
+  storage.toggleEntry('other', date);
+  assert.equal(progress().percent, 83);
+  storage.updatePlannedTask('extra', { priority: 'critical' }, 'all-future');
+  assert.equal(progress().percent, 50);
+  storage.toggleTaskCompletion('extra');
+  assert.equal(progress().score, 10);
+  assert.equal(progress().done, 2);
+});
+
+test('recurring tasks override a completed goal on return, and pausing restores it', () => {
+  const today = getToday();
+  storage.addHabit({ ...reading, goal: { target: 10, unit: 'pages' } });
+  storage.setAmount('book', today, 10);
+  storage.addPlannedTask({ ...task, habitId: 'book' });
+  const progress = () => todayProgress(storage.getHabits(), storage.getEntries(today), today, []);
+  assert.equal(progress().done, 0);
+  assert.equal(storage.getPlannedTasks().length, 1);
+  const [copy] = on(today);
+  assert.equal(storage.getEntriesForDate(today)[0].completed, false);
+  storage.toggleTaskCompletion(copy.id);
+  assert.equal(progress().score, 3);
+  storage.toggleTaskCompletion(copy.id);
+  storage.changeSchedule(task.id, 'pause', today);
+  assert.equal(progress().score, 2);
+  storage.changeSchedule(task.id, 'resume', today);
+  assert.equal(progress().done, 0);
+  storage.updateHabit('book', { goal: { target: 5, unit: 'pages' } });
+  assert.equal(progress().score, 0);
+});
+
+test('a habit without a goal also requires all linked tasks and scores each priority once', () => {
+  const date = getToday();
+  storage.addHabit({ ...reading, priority: 'critical' });
+  storage.toggleEntry('book', date);
+  storage.addPlannedTask({ ...task, habitId: 'book', date, priority: 'low', recurring: false });
+  storage.toggleEntry('book', date);
+  const progress = () => todayProgress(storage.getHabits(), storage.getEntries(), date, []);
+  assert.equal(progress().done, 0);
+  storage.toggleTaskCompletion(task.id);
+  assert.equal(progress().score, 1);
+  storage.updateHabit('book', { priority: 'high', goal: { target: 5, unit: 'pages' } });
+  assert.equal(progress().score, 1);
+  storage.updatePlannedTask(task.id, { habitId: undefined });
+  assert.equal(progress().done, 0);
+  storage.setAmount('book', date, 5);
+  assert.equal(progress().score, 3);
 });
 
 test('vacation is inclusive, pauses even preloaded repeats, preserves one-offs and both streaks', () => {
